@@ -393,6 +393,37 @@ object Protocol {
         return out
     }
 
+    // This watch's round screen. A face for any other size stalls the watch mid-upload, so we refuse it.
+    const val DIAL_WIDTH = 466
+    const val DIAL_HEIGHT = 466
+    const val DIAL_MAX_BYTES = 4 * 1024 * 1024
+
+    /**
+     * Returns null when [data] is a genuine watch-face `.bin` we can safely stream to this watch,
+     * or a short human-readable reason when it is not. The face format (see
+     * `captures/vendor_reference_watchface.md` and `tools/png2face.py`) is a 24-byte header record:
+     * off 4 = payload size (= len-24, LE u32), off 8 = CRC32 of the payload (LE u32), off 12/14 =
+     * width/height (LE u16). The CRC check is what stops a stray image/GIF being sent as a dial and
+     * hanging the watch at "0% Updating…" — an arbitrary file will not carry a matching checksum.
+     */
+    fun watchFaceError(data: ByteArray): String? {
+        if (data.size < 24 + 2) return "not a watch-face file (too small)"
+        if (data.size > DIAL_MAX_BYTES) return "watch-face file too large (${data.size} bytes)"
+        fun u16(i: Int) = (data.u8(i)) or (data.u8(i + 1) shl 8)
+        fun u32(i: Int): Long = (data.u8(i).toLong()) or (data.u8(i + 1).toLong() shl 8) or
+            (data.u8(i + 2).toLong() shl 16) or (data.u8(i + 3).toLong() shl 24)
+        val w = u16(12)
+        val h = u16(14)
+        if (w != DIAL_WIDTH || h != DIAL_HEIGHT)
+            return "wrong screen size ${w}x$h (need ${DIAL_WIDTH}x$DIAL_HEIGHT)"
+        val sizeField = u32(4)
+        if (sizeField != (data.size - 24).toLong())
+            return "not a watch-face file (bad size field)"
+        val crc = java.util.zip.CRC32().apply { update(data, 24, data.size - 24) }.value
+        if (crc != u32(8)) return "not a watch-face file (checksum mismatch)"
+        return null
+    }
+
     // ------------------------------------------------------------------ decoders
 
     /** `A1 <ascii>` (or `A1 01 <ascii>` for the DSP version). */

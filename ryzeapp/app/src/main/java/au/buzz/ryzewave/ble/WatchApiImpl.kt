@@ -568,6 +568,10 @@ class WatchApiImpl(
             return false
         }
         if (data.isEmpty()) return false
+        Protocol.watchFaceError(data)?.let {
+            log("watch face upload refused: $it (${data.size} bytes)", null)
+            return false     // never stream a non-face file: that is what hangs the watch at 0%
+        }
         val chunk = DIAL_CHUNK
         val total = (data.size + chunk - 1) / chunk
         fun isAck(sub2: Int): (ByteArray) -> Boolean = { p ->

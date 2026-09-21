@@ -484,7 +484,8 @@ private fun HourStepper(label: String, hour: Int, onChange: (Int) -> Unit) {
 private fun WatchFaceSection(progress: Float?, connected: Boolean, busy: Boolean, onPick: () -> Unit) {
     SectionCard("Watch face") {
         Text(
-            "Push a watch-face file to the watch over Bluetooth. Pick a .bin face for this watch (466x466).",
+            "Push a watch face to the watch over Bluetooth. Pick a photo (PNG, JPG or GIF) and it is " +
+                "fitted to the round 466x466 screen with clock hands, or pick a ready-made .bin face.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (progress != null) {
@@ -494,7 +495,7 @@ private fun WatchFaceSection(progress: Float?, connected: Boolean, busy: Boolean
                 style = MaterialTheme.typography.labelMedium,
             )
         } else {
-            OutlinedButton(onClick = onPick, enabled = connected && !busy) { Text("Choose a face file") }
+            OutlinedButton(onClick = onPick, enabled = connected && !busy) { Text("Choose a photo or face") }
             if (!connected) {
                 Text(
                     "Connect the watch first.",

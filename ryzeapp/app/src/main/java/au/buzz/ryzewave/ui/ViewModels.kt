@@ -19,6 +19,7 @@ import au.buzz.ryzewave.core.SleepStage
 import au.buzz.ryzewave.core.Spo2Sample
 import au.buzz.ryzewave.core.StepsHour
 import au.buzz.ryzewave.core.StrideSettings
+import au.buzz.ryzewave.protocol.Protocol
 import au.buzz.ryzewave.core.TrackPoint
 import au.buzz.ryzewave.core.UserProfile
 import au.buzz.ryzewave.core.WatchStatus
@@ -605,10 +606,16 @@ class SettingsViewModel(
 
     fun uploadWatchFace(data: ByteArray) = task("Upload watch face") {
         if (data.isEmpty()) return@task "That file is empty"
+        // Accept a ready-made face .bin, or build one from any picture the phone can decode.
+        // Building (decode + RGB565 + RLE for a 466x466 image) is CPU-heavy, so keep it off Main.
+        val face = withContext(Dispatchers.Default) {
+            if (Protocol.watchFaceError(data) == null) data
+            else WatchFaceImage.buildFromImageBytes(data)
+        } ?: return@task "That file isn't a picture or a watch face"
         _faceProgress.value = 0f
         try {
-            if (graph.watch.uploadWatchFace(data) { p -> _faceProgress.value = p })
-                "Watch face uploaded (${data.size / 1024} KB)"
+            if (graph.watch.uploadWatchFace(face) { p -> _faceProgress.value = p })
+                "Watch face uploaded (${face.size / 1024} KB)"
             else "Watch face upload failed; is the watch connected?"
         } finally {
             _faceProgress.value = null
