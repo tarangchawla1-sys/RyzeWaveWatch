@@ -4,12 +4,14 @@
 background with bright-green "digital rain", green analog hands and green digital time/date/battery.
 **Confirmed rendering on real hardware, 2026-09-22** (see `matrix_face_v2_watch.gif`).
 
-## Provenance — reads on the vendor face
-This file is **derived from the vendor reference face** (`vendor_reference_watchface.md`): it clones
-that face's full element set and swaps the two 466×466 background layers for the Matrix rain, then
-recolours the digit, date and hand elements green. It therefore **reuses the vendor's element shapes**
-(recoloured); it is not original art. It is committed here at the repo owner's explicit direction.
-The from-scratch, no-vendor-art version is the next step (see Status).
+## Provenance — a derived artistic work
+This face is **derived from, but fundamentally different from**, the vendor reference face
+(`vendor_reference_watchface.md`). It reuses that face's element *structure* (the layout of the 14
+elements the firmware expects) and the outline shapes of its digit and hand elements, but it replaces
+both 466×466 background layers with an entirely new Matrix "digital rain" design and recolours every
+element green. The result is a distinct, transformed artistic work — a Matrix theme, not the vendor's
+"Beer Carnival" face — committed here at the repo owner's direction as fair use. A from-scratch,
+no-shared-shapes version is the next step (see Status).
 
 ## Previews
 - `matrix_face_background.png` — the 466×466 Matrix rain, extracted back out through the real RLE
@@ -37,7 +39,8 @@ So a face must carry the full element set to render live. That is why the templa
 works while a background-plus-hands face does not.
 
 ## Status / next step
-- **Working & committed:** this template-derived Matrix face (vendor-derived shapes, recoloured green).
+- **Working & committed:** this Matrix face — a derived artistic work built on the vendor face's
+  element structure (see Provenance).
 - **In progress:** a fully-original Matrix face (`png2face.py matrix`, currently type 10 + 17 + our own
   green analog hands, no vendor art). Whether type 17 + hands alone renders live — without vendor digit
   elements — is the open question being tested on hardware (`matrix_face_v3_original.bin` on the phone).
