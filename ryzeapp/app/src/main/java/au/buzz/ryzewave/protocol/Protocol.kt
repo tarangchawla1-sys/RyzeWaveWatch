@@ -358,6 +358,28 @@ object Protocol {
     /** `C5 FD`: end of the notification text; the watch answers `C5 FD <type> <total_bytes>`. */
     fun encNotificationEnd(): ByteArray = bytesOf(CMD_NOTIFICATION, NOTIFY_END)
 
+    // ---- watch-face ("online dial") upload, opcode 26 control / 27 data --------------------------
+    // Reverse-engineered from the vendor app (WriteCommandToBLE.sendSectionOnlineDialData) and a capture on
+    // 2026-09-21 (captures/vendor_reference_watchface.md). Control on CMD (33F1); the file is sent as
+    // sections on DATA (34F1). The watch acks 26 02 / 26 03 00 and flow-controls with 26 03 04 per 4 KiB.
+    const val CMD_DIAL = 0x26           // control: 01 read config, 02 prepare, 03 00 finish
+    const val CMD_DIAL_DATA = 0x27      // 27 <section:u16 BE> <chunk>
+    const val DIAL_FLASH_BLOCK = 4096   // the watch erases/acks a block of this many bytes at a time
+
+    fun encDialReadConfig(): ByteArray = bytesOf(CMD_DIAL, 0x01)
+    fun encDialPrepare(): ByteArray = bytesOf(CMD_DIAL, 0x02)
+    fun encDialFinish(): ByteArray = bytesOf(CMD_DIAL, 0x03, 0x00)
+
+    /** `27 <section hi> <section lo> <chunk>`: one data section of the face file. */
+    fun encDialSection(section: Int, chunk: ByteArray, chunkOffset: Int = 0, chunkLen: Int = chunk.size): ByteArray {
+        val out = ByteArray(3 + chunkLen)
+        out[0] = CMD_DIAL_DATA.toByte()
+        out[1] = ((section shr 8) and 0xFF).toByte()
+        out[2] = (section and 0xFF).toByte()
+        System.arraycopy(chunk, chunkOffset, out, 3, chunkLen)
+        return out
+    }
+
     // ------------------------------------------------------------------ decoders
 
     /** `A1 <ascii>` (or `A1 01 <ascii>` for the DSP version). */

@@ -6,6 +6,8 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
 import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -54,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.HealthConnectClient
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import au.buzz.ryzewave.core.ConnectionState
 import au.buzz.ryzewave.core.SamplingSettings
 import au.buzz.ryzewave.core.StrideSettings
 import au.buzz.ryzewave.core.UserProfile
@@ -90,6 +93,11 @@ fun SettingsScreen(vm: SettingsViewModel = viewModel()) {
     val sdkStatus by health.sdkStatus.collectAsStateWithLifecycle()
     val granted by health.granted.collectAsStateWithLifecycle()
     val optionalMissing by health.optionalMissing.collectAsStateWithLifecycle()
+    val faceProgress by vm.faceProgress.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val facePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let { u -> runCatching { ctx.contentResolver.openInputStream(u)?.use { it.readBytes() } }.getOrNull()?.let(vm::uploadWatchFace) }
+    }
     val snackbar = remember { SnackbarHostState() }
     MessageSnackbar(message, vm::clearMessage, snackbar)
     LaunchedEffect(Unit) {
@@ -121,6 +129,11 @@ fun SettingsScreen(vm: SettingsViewModel = viewModel()) {
             )
             ProfileSection(profile, onSave = vm::saveProfile)
             SamplingSection(sampling, onChange = vm::saveSampling)
+            WatchFaceSection(
+                progress = faceProgress,
+                connected = status.state == ConnectionState.CONNECTED || status.state == ConnectionState.SYNCING,
+                busy = busy, onPick = { facePicker.launch("*/*") },
+            )
             StrideSection(
                 profile = profile, stride = stride, calibrationWorkout = calibrationWorkout,
                 onSave = vm::saveStride, onReset = vm::resetStride, onCalibrate = vm::calibrateFromLastWorkout,
@@ -435,6 +448,31 @@ private fun SamplingSection(sampling: SamplingSettings, onChange: (SamplingSetti
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text("Changes are sent to the watch immediately when connected, otherwise on the next connect.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun WatchFaceSection(progress: Float?, connected: Boolean, busy: Boolean, onPick: () -> Unit) {
+    SectionCard("Watch face") {
+        Text(
+            "Push a watch-face file to the watch over Bluetooth. Pick a .bin face for this watch (466x466).",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (progress != null) {
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            Text(
+                "Uploading ${(progress * 100).toInt()} %  -  keep the watch close and still.",
+                style = MaterialTheme.typography.labelMedium,
+            )
+        } else {
+            OutlinedButton(onClick = onPick, enabled = connected && !busy) { Text("Choose a face file") }
+            if (!connected) {
+                Text(
+                    "Connect the watch first.",
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

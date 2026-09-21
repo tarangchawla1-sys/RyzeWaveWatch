@@ -232,6 +232,12 @@ class PacketParseTest {
         assertEquals("a900af004b0500001f4001a000280100020100", Protocol.hex(Protocol.encUserInfo(profile, hrHigh = 160)))
         assertEquals("a900af004b0500001f4001ff0028010002012d", Protocol.hex(Protocol.encUserInfo(profile, hrLow = 45)))
         assertEquals(19, Protocol.encUserInfo(UserProfile()).size)
+        // watch-face (dial) upload: control + a data section
+        assertEquals("2601", Protocol.hex(Protocol.encDialReadConfig()))
+        assertEquals("2602", Protocol.hex(Protocol.encDialPrepare()))
+        assertEquals("260300", Protocol.hex(Protocol.encDialFinish()))
+        assertEquals("270000" + "aabbcc", Protocol.hex(Protocol.encDialSection(0, byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte()))))
+        assertEquals("271067" + "01", Protocol.hex(Protocol.encDialSection(0x1067, byteArrayOf(1, 9, 9), 0, 1)))
     }
 
     @Test

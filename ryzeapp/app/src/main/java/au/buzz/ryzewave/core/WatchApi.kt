@@ -56,6 +56,10 @@ interface WatchApi {
      * Additive member: the default is "not sent" so existing implementations keep compiling.
      */
     suspend fun sendNotification(type: Int, text: String): Boolean = false
+
+    /** Upload a watch-face file (the "online dial" 26/27 transfer). [onProgress] gets 0f..1f. Returns true on the
+     * watch's success ack. Sends to the protected dial commands, so callers gate it behind explicit user intent. */
+    suspend fun uploadWatchFace(data: ByteArray, onProgress: (Float) -> Unit = {}): Boolean = false
 }
 
 /** A workout control the *watch* originated (its physical buttons), to be applied to the app's controller. */

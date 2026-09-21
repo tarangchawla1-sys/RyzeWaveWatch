@@ -547,6 +547,47 @@ class WatchApiImpl(
         return true
     }
 
+    private val dialMutex = Mutex()
+
+    /**
+     * Watch-face upload (26/27 "online dial"). Prepare on CMD, stream the file as `27 <section> <chunk>` sections
+     * on DATA, and finish on CMD. The watch flow-controls with `26 03 04` at each 4 KiB flash block; we send a
+     * block then wait for that ack before the next, matching the vendor (captures/vendor_reference_watchface.md).
+     */
+    override suspend fun uploadWatchFace(data: ByteArray, onProgress: (Float) -> Unit): Boolean {
+        if (!link.isReady) {
+            log("watch face upload skipped: not connected", null)
+            return false
+        }
+        if (data.isEmpty()) return false
+        val chunk = DIAL_CHUNK
+        val total = (data.size + chunk - 1) / chunk
+        fun isAck(sub2: Int): (ByteArray) -> Boolean = { p ->
+            p.size >= 3 && (p[0].toInt() and 0xFF) == Protocol.CMD_DIAL && (p[1].toInt() and 0xFF) == 0x03 &&
+                (p[2].toInt() and 0xFF) == sub2
+        }
+        dialMutex.withLock {
+            requireReady()
+            link.request(Protocol.encDialPrepare(), Matchers.opcodeAndSub(Protocol.CMD_DIAL, 0x02), DIAL_PREPARE_TIMEOUT_MS)
+            var block = 0
+            for (sec in 0 until total) {
+                val off = sec * chunk
+                val len = minOf(chunk, data.size - off)
+                link.write(Protocol.encDialSection(sec, data, off, len), WatchChannel.DATA)
+                val newBlock = ((sec + 1) * chunk) / Protocol.DIAL_FLASH_BLOCK
+                if (newBlock > block && sec < total - 1) {
+                    block = newBlock
+                    link.waitFor(isAck(0x04), DIAL_BLOCK_TIMEOUT_MS, WatchChannel.CMD)   // watch: block written, keep going
+                }
+                onProgress((sec + 1).toFloat() / total)
+            }
+            link.request(Protocol.encDialFinish(), isAck(0x00), DIAL_FINISH_TIMEOUT_MS)   // watch: transfer accepted
+        }
+        log("watch face uploaded: ${data.size} bytes in $total sections", null)
+        onProgress(1f)
+        return true
+    }
+
     // ------------------------------------------------------------------ misc
 
     override suspend fun findWatch() {
@@ -710,6 +751,13 @@ class WatchApiImpl(
 
         const val LIVE_HR_WARMUP_MS = 1_500L
         const val LIVE_HR_PERSIST_EVERY_MS = 10_000L
+
+        // Watch-face upload. 241 bytes of file per section keeps the 27-header packet within a 247-byte ATT MTU
+        // (247 - 3 ATT - 3 header); that is the vendor's maxCommunicationLength on this watch (~4200 sections for 1 MB).
+        const val DIAL_CHUNK = 241
+        const val DIAL_PREPARE_TIMEOUT_MS = 6_000L
+        const val DIAL_BLOCK_TIMEOUT_MS = 6_000L
+        const val DIAL_FINISH_TIMEOUT_MS = 8_000L
         const val HR_RESYNC_OVERLAP_MS = 2 * 60 * 60_000L
         const val ACK_TIMEOUT_MS = 5_000L
         /** `FD AA` confirmation after a start: 2 s, never a reason to delay the workout. */

@@ -599,6 +599,22 @@ class SettingsViewModel(
         applyToWatch(profile.value, s)
     }
 
+    /** 0f..1f while a watch-face upload is in flight, null otherwise. */
+    private val _faceProgress = MutableStateFlow<Float?>(null)
+    val faceProgress: StateFlow<Float?> = _faceProgress
+
+    fun uploadWatchFace(data: ByteArray) = task("Upload watch face") {
+        if (data.isEmpty()) return@task "That file is empty"
+        _faceProgress.value = 0f
+        try {
+            if (graph.watch.uploadWatchFace(data) { p -> _faceProgress.value = p })
+                "Watch face uploaded (${data.size / 1024} KB)"
+            else "Watch face upload failed; is the watch connected?"
+        } finally {
+            _faceProgress.value = null
+        }
+    }
+
     fun saveStride(s: StrideSettings) = task("Save stride", exclusive = false) {
         graph.settings.setStride(s)
         "Stride saved"
