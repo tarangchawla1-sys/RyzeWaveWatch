@@ -432,10 +432,12 @@ def build_matrix_face(seconds: bool, template: Optional[Face]) -> Face:
                                    anim_time=e.anim_time, anim_cnt=e.anim_cnt,
                                    reserved=e.reserved))
         return Face(width=template.width, height=template.height, elements=els)
-    # original: matrix background + original green analog hands (lengths ~ the reference face,
-    # kept within the 233 px radius so they don't overshoot the round screen)
+    # original: matrix background as BOTH the chooser thumbnail (type 10) and the live background
+    # (type 17), plus original green analog hands (lengths ~ the reference face, kept within the
+    # 233 px radius so they don't overshoot the round screen).
     c = CANVAS // 2
     els = [background_element(bg_img, compress=True),
+           background_element(bg_img, compress=True)._replace_type(TYPE_AOD),
            Element(TYPE_HAND_HOUR, 24, 176, c, c, hand_bitmap(24, 176, GREEN_MID)),
            Element(TYPE_HAND_MIN, 18, 218, c, c, hand_bitmap(18, 218, GREEN_BRIGHT))]
     if seconds:
