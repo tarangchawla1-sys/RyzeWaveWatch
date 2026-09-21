@@ -152,6 +152,11 @@ object SettingsKeys {
     val RAISE_WRIST_WAKE = booleanPreferencesKey("raise_wrist_wake")
     val HR_HIGH_ALARM_BPM = intPreferencesKey("hr_high_alarm_bpm")
     val HR_LOW_ALARM_BPM = intPreferencesKey("hr_low_alarm_bpm")
+    val SEDENTARY_ENABLED = booleanPreferencesKey("sedentary_enabled")
+    val SEDENTARY_START_HOUR = intPreferencesKey("sedentary_start_hour")
+    val SEDENTARY_END_HOUR = intPreferencesKey("sedentary_end_hour")
+    val SEDENTARY_INTERVAL_MIN = intPreferencesKey("sedentary_interval_min")
+    val SEDENTARY_LUNCH_DND = booleanPreferencesKey("sedentary_lunch_dnd")
 
     val WALK_STRIDE_M = doublePreferencesKey("walk_stride_m")
     val RUN_STRIDE_M = doublePreferencesKey("run_stride_m")
@@ -205,6 +210,11 @@ object SettingsKeys {
             raiseWristWake = p[RAISE_WRIST_WAKE] ?: d.raiseWristWake,
             hrHighAlarmBpm = p[HR_HIGH_ALARM_BPM] ?: d.hrHighAlarmBpm,
             hrLowAlarmBpm = p[HR_LOW_ALARM_BPM] ?: d.hrLowAlarmBpm,
+            sedentaryEnabled = p[SEDENTARY_ENABLED] ?: d.sedentaryEnabled,
+            sedentaryStartHour = p[SEDENTARY_START_HOUR] ?: d.sedentaryStartHour,
+            sedentaryEndHour = p[SEDENTARY_END_HOUR] ?: d.sedentaryEndHour,
+            sedentaryIntervalMin = p[SEDENTARY_INTERVAL_MIN] ?: d.sedentaryIntervalMin,
+            sedentaryLunchDnd = p[SEDENTARY_LUNCH_DND] ?: d.sedentaryLunchDnd,
         )
     }
 
@@ -215,6 +225,11 @@ object SettingsKeys {
         m[RAISE_WRIST_WAKE] = s.raiseWristWake
         m[HR_HIGH_ALARM_BPM] = s.hrHighAlarmBpm
         m[HR_LOW_ALARM_BPM] = s.hrLowAlarmBpm
+        m[SEDENTARY_ENABLED] = s.sedentaryEnabled
+        m[SEDENTARY_START_HOUR] = s.sedentaryStartHour
+        m[SEDENTARY_END_HOUR] = s.sedentaryEndHour
+        m[SEDENTARY_INTERVAL_MIN] = s.sedentaryIntervalMin
+        m[SEDENTARY_LUNCH_DND] = s.sedentaryLunchDnd
     }
 
     /** Absent keys mean "derive from height" (null), see core.DistanceModel. */

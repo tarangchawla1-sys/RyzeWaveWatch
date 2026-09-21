@@ -222,6 +222,14 @@ class WatchApiImpl(
             "F7 continuous HR",
         )
         ack(Protocol.encSpo2Auto(sampling.spo2AutoEnabled, interval), Matchers.opcodeAndSub(Protocol.CMD_SPO2, 0x03), "34 03 SpO2 auto")
+        ack(
+            Protocol.encSedentary(
+                on = sampling.sedentaryEnabled, idleMin = sampling.sedentaryIntervalMin,
+                startHour = sampling.sedentaryStartHour, endHour = sampling.sedentaryEndHour,
+                lunchDnd = sampling.sedentaryLunchDnd,
+            ),
+            Matchers.opcodeIs(Protocol.CMD_SEDENTARY), "D3 sedentary reminder",
+        )
         ack(Protocol.encSpo2Period(sampling.spo2AutoEnabled), Matchers.opcodeAndSub(Protocol.CMD_SPO2, 0x04), "34 04 SpO2 period")
         log("settings applied: continuousHr=${sampling.continuousHr} spo2Auto=${sampling.spo2AutoEnabled}/${interval} min goal=${profile.stepGoal}", null)
     }

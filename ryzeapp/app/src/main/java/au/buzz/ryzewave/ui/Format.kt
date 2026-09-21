@@ -16,6 +16,7 @@ object UiDefaults {
     val SPO2_INTERVALS = listOf(5, 10, 20, 30, 60)
     val HR_HIGH_ALARMS = listOf(140, 150, 160, 170, 180)   // watch buzzes when HR rises above the chosen value
     val HR_LOW_ALARMS = listOf(40, 45, 50, 55)         // watch buzzes when HR falls below it (kept well under sleeping HR)
+    val SEDENTARY_INTERVALS = listOf(50, 60, 70, 80)   // idle minutes before a move reminder
     val HISTORY_RANGES = listOf(7, 30)
 }
 

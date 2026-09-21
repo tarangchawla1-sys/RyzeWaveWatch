@@ -210,6 +210,13 @@ def enc_spo2_period(on: bool, start_hh: int = 0, start_mm: int = 1, end_hh: int 
     return bytes([CMD_SPO2, 0x04, 0x01 if on else 0x00, start_hh, start_mm, end_hh, end_mm])
 
 
+def enc_sedentary(on: bool, idle_min: int, start_hour: int, end_hour: int, lunch_dnd: bool,
+                  start_min: int = 0, end_min: int = 0) -> bytes:
+    """D3: sedentary/move reminder. D3 <on> <idle> 02 03 01 00 <sH> <sM> <eH> <eM> <lunchDnd>."""
+    return bytes([CMD_SEDENTARY, 1 if on else 0, idle_min & 0xFF, 0x02, 0x03, 0x01, 0x00,
+                  start_hour & 0xFF, start_min & 0xFF, end_hour & 0xFF, end_min & 0xFF, 1 if lunch_dnd else 0])
+
+
 def enc_goal(kind: str, value: int) -> bytes:
     k = {"calories": 0x03, "steps": 0x04, "distance": 0x05}[kind]
     return bytes([CMD_GOALS, k, 0x01]) + value.to_bytes(4, "big")

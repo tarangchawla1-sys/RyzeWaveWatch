@@ -358,6 +358,19 @@ object Protocol {
     /** `C5 FD`: end of the notification text; the watch answers `C5 FD <type> <total_bytes>`. */
     fun encNotificationEnd(): ByteArray = bytesOf(CMD_NOTIFICATION, NOTIFY_END)
 
+    /**
+     * `D3 <on> <idleMin> 02 03 01 00 <startH> <startM> <endH> <endM> <lunchDnd>`: the sedentary/move reminder
+     * (WriteCommandToBLE.sendSedentaryRemindCommand). The watch buzzes after [idleMin] idle minutes, only between
+     * [startHour]:[startMin] and [endHour]:[endMin], and (when [lunchDnd]) never over 12:00-14:00.
+     */
+    fun encSedentary(
+        on: Boolean, idleMin: Int, startHour: Int, endHour: Int, lunchDnd: Boolean,
+        startMin: Int = 0, endMin: Int = 0,
+    ): ByteArray = bytesOf(
+        CMD_SEDENTARY, if (on) 0x01 else 0x00, idleMin and 0xFF, 0x02, 0x03, 0x01, 0x00,
+        startHour and 0xFF, startMin and 0xFF, endHour and 0xFF, endMin and 0xFF, if (lunchDnd) 0x01 else 0x00,
+    )
+
     // ---- watch-face ("online dial") upload, opcode 26 control / 27 data --------------------------
     // Reverse-engineered from the vendor app (WriteCommandToBLE.sendSectionOnlineDialData) and a capture on
     // 2026-09-21 (captures/vendor_reference_watchface.md). Control on CMD (33F1); the file is sent as

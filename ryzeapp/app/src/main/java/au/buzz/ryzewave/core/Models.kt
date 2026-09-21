@@ -143,6 +143,12 @@ data class SamplingSettings(
     /** Watch 24-hour low-HR alarm threshold in bpm; 0 = off. Off by default: sleeping HR dips naturally, and a
      * low alarm at 70 woke Buzz at 2:45am when his sleeping HR was 69 (2026-09-21). */
     val hrLowAlarmBpm: Int = 0,
+    /** Sedentary (move) reminder: the watch buzzes after this many idle minutes, within the window, opcode D3. */
+    val sedentaryEnabled: Boolean = false,
+    val sedentaryStartHour: Int = 8,       // reminders only between start and end (local wall clock)
+    val sedentaryEndHour: Int = 22,
+    val sedentaryIntervalMin: Int = 60,    // remind after this idle stretch: 50/60/70/80
+    val sedentaryLunchDnd: Boolean = false, // suppress reminders over the 12:00-14:00 lunch break
     val continuousHr: Boolean = true,      // F7 01 / F7 02 (10-minute bins)
     val spo2AutoEnabled: Boolean = true,   // 34 03
     val spo2IntervalMin: Int = 10,

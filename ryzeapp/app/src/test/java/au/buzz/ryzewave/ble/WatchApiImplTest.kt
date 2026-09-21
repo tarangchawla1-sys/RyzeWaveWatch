@@ -274,17 +274,19 @@ class WatchApiImplTest {
         link.onPrefix("a9", "a9")
         link.on("f701", "f701")
         link.on("340301000a", "340301000a")
+        link.onPrefix("d3", "d3")
         link.on("3404010001173b", "3404010001173b")
         val profile = UserProfile(heightCm = 175, weightKg = 75, age = 40, male = true, stepGoal = 8000)
         api.applySettings(profile, SamplingSettings(continuousHr = true, spo2AutoEnabled = true, spo2IntervalMin = 10, raiseWristWake = true))
         val tx = link.txHex()
-        assertEquals(5, tx.size)
+        assertEquals(6, tx.size)
         assertTrue(tx[0].startsWith("a307ea"))
         assertEquals(Protocol.hex(Protocol.encUserInfo(175, 75, 8000, 40, true)), tx[1])
         assertEquals("a900af004b0500001f4001ff00280100020100", tx[1])   // byte 11 = ff = HR alarms off by default
         assertEquals("f701", tx[2])
         assertEquals("340301000a", tx[3])
-        assertEquals("3404010001173b", tx[4])
+        assertEquals("d3003c020301000800160000", tx[4])   // sedentary reminder, off by default
+        assertEquals("3404010001173b", tx[5])
     }
 
     @Test
@@ -311,7 +313,10 @@ class WatchApiImplTest {
         assertEquals("340300001e", link.txHex()[3])
         link.rx("340300001e")
         assertTrue(eventually { link.txHex().size >= 5 })
-        assertEquals("3404000001173b", link.txHex()[4])
+        assertEquals("d3003c020301000800160000", link.txHex()[4])   // sedentary reminder (off), waits for its echo
+        link.rx("d3")
+        assertTrue(eventually { link.txHex().size >= 6 })
+        assertEquals("3404000001173b", link.txHex()[5])
         link.rx("3404000001173b")
         assertTrue(eventually { done.isCompleted })
     }

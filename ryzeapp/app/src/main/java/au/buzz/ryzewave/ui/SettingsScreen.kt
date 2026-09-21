@@ -34,6 +34,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -447,7 +448,35 @@ private fun SamplingSection(sampling: SamplingSettings, onChange: (SamplingSetti
                 "naturally in deep sleep, so keep it well under your sleeping rate or leave it off.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Text("Move reminder", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SwitchRow("Sedentary reminder", sampling.sedentaryEnabled) { onChange(sampling.copy(sedentaryEnabled = it)) }
+        if (sampling.sedentaryEnabled) {
+            HourStepper("Active from", sampling.sedentaryStartHour) { onChange(sampling.copy(sedentaryStartHour = it)) }
+            HourStepper("Active to", sampling.sedentaryEndHour) { onChange(sampling.copy(sedentaryEndHour = it)) }
+            Text("Remind after idle", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                UiDefaults.SEDENTARY_INTERVALS.forEach { m ->
+                    FilterChip(
+                        selected = sampling.sedentaryIntervalMin == m,
+                        onClick = { onChange(sampling.copy(sedentaryIntervalMin = m)) },
+                        label = { Text("$m") },
+                    )
+                }
+                Text("min", Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            SwitchRow("Quiet over lunch (12-2)", sampling.sedentaryLunchDnd) { onChange(sampling.copy(sedentaryLunchDnd = it)) }
+        }
         Text("Changes are sent to the watch immediately when connected, otherwise on the next connect.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun HourStepper(label: String, hour: Int, onChange: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        TextButton(onClick = { onChange((hour + 23) % 24) }) { Text("-") }
+        Text(String.format(java.util.Locale.US, "%02d:00", hour), style = MaterialTheme.typography.titleMedium)
+        TextButton(onClick = { onChange((hour + 1) % 24) }) { Text("+") }
     }
 }
 

@@ -238,6 +238,9 @@ class PacketParseTest {
         assertEquals("260300", Protocol.hex(Protocol.encDialFinish()))
         assertEquals("270000" + "aabbcc", Protocol.hex(Protocol.encDialSection(0, byteArrayOf(0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte()))))
         assertEquals("271067" + "01", Protocol.hex(Protocol.encDialSection(0x1067, byteArrayOf(1, 9, 9), 0, 1)))
+        // sedentary: D3 <on> <idle> 02 03 01 00 <startH> <startM> <endH> <endM> <lunchDnd>
+        assertEquals("d3013c020301000800160000", Protocol.hex(Protocol.encSedentary(on = true, idleMin = 60, startHour = 8, endHour = 22, lunchDnd = false)))
+        assertEquals("d30050020301000600130001", Protocol.hex(Protocol.encSedentary(on = false, idleMin = 80, startHour = 6, endHour = 19, lunchDnd = true)))
     }
 
     @Test
