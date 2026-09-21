@@ -223,6 +223,39 @@ def rle_decompress(blob: bytes, w: int, h: int, cnt: int = 1) -> bytes:
     return bytes(out)
 
 
+def rle_real_frame(px: bytes, w: int, h: int) -> bytes:
+    """Proper run-length encoder (run length up to 255) in the same token grammar the firmware
+    decodes (the market faces use it). Unlike the vendor app's picDataCompress — which always emits
+    run length 1 and so bloats — this collapses long identical runs, so a mostly-black frame becomes
+    a few KB. Needed for multi-frame elements (an animation) that would otherwise blow the size limit.
+    Token: [nRuns=1][runLen][pixel]; frame: [u32 len][h*u32 row offsets][tokens], little-endian."""
+    rows: List[bytes] = []
+    for row in range(h):
+        base = row * w * 2
+        rd = bytearray()
+        x = 0
+        while x < w:
+            pix = px[base + x * 2:base + x * 2 + 2]
+            run = 1
+            while x + run < w and run < 255 and px[base + (x + run) * 2:base + (x + run) * 2 + 2] == pix:
+                run += 1
+            rd += bytes([1, run]) + pix
+            x += run
+        rows.append(bytes(rd))
+    table = bytearray()
+    off = h * 4
+    for rd in rows:
+        table += struct.pack("<I", off)
+        off += len(rd)
+    body = bytes(table) + b"".join(rows)
+    return struct.pack("<I", len(body)) + body
+
+
+def rle_real(px: bytes, w: int, h: int, cnt: int = 1) -> bytes:
+    fsz = w * h * 2
+    return b"".join(rle_real_frame(px[i * fsz:(i + 1) * fsz], w, h) for i in range(cnt))
+
+
 # --------------------------------------------------------------------------- #
 # model
 # --------------------------------------------------------------------------- #
@@ -453,6 +486,36 @@ def _replace_type(self: Element, t: int) -> Element:
 Element._replace_type = _replace_type      # type: ignore[attr-defined]
 
 
+def build_anim_test(template: Face, frames: int, ms: int, square: int) -> Face:
+    """A probe face for the 'do element frames auto-play on animationTime?' question. Clones
+    [template] so it renders, and replaces the live background (type 17) with an N-frame element whose
+    frames step a bright-green square around the screen (a DVD-bounce path); type 10 becomes frame 0.
+    animationTime is set to [ms]. If the firmware auto-plays frames, the square moves; if not, it sits
+    at frame 0. Uses the proper run-length encoder so N full-screen frames stay small."""
+    x, y, vx, vy = 40.0, 70.0, 13.0, 9.0
+    frame_blobs: List[bytes] = []
+    for _ in range(frames):
+        img = np.zeros((CANVAS, CANVAS, 3), dtype=np.uint8)
+        xi, yi = int(round(x)), int(round(y))
+        img[yi:yi + square, xi:xi + square] = (0, 255, 70)
+        frame_blobs.append(rle_real_frame(rgb_to_565(img), CANVAS, CANVAS))
+        x += vx; y += vy
+        if x < 0 or x + square > CANVAS:
+            vx = -vx; x += 2 * vx
+        if y < 0 or y + square > CANVAS:
+            vy = -vy; y += 2 * vy
+    anim = b"".join(frame_blobs)
+    els: List[Element] = []
+    for e in template.elements:
+        if e.type == TYPE_AOD:
+            els.append(Element(TYPE_AOD, CANVAS, CANVAS, 0, 0, anim, anim_time=ms, anim_cnt=frames))
+        elif e.type == TYPE_BACKGROUND:
+            els.append(Element(TYPE_BACKGROUND, CANVAS, CANVAS, 0, 0, frame_blobs[0]))
+        else:
+            els.append(e)
+    return Face(width=template.width, height=template.height, elements=els)
+
+
 # --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #
@@ -552,6 +615,17 @@ def cmd_fromtemplate(args) -> int:
     return _write(Face(width=tmpl.width, height=tmpl.height, elements=els), args.out)
 
 
+def cmd_testanim(args) -> int:
+    tmpl = parse(open(args.template, "rb").read())
+    face = build_anim_test(tmpl, args.frames, args.ms, args.square)
+    rc = _write(face, args.out)
+    # sanity: frame 0 must round-trip through the decoder
+    bg = next(e for e in face.elements if e.type == TYPE_BACKGROUND)
+    rle_decompress(bg.data, CANVAS, CANVAS, 1)
+    print(f"  animation: {args.frames} frames, animationTime={args.ms}, {args.square}px square")
+    return rc
+
+
 def main(argv: List[str]) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -585,6 +659,15 @@ def main(argv: List[str]) -> int:
     p.add_argument("--template", required=True); p.add_argument("--bg", required=True)
     p.add_argument("--out", required=True); p.add_argument("--tint", help="recolour overlays -> RRGGBB")
     p.set_defaults(fn=cmd_fromtemplate)
+
+    p = sub.add_parser("testanim",
+                       help="probe face: bouncing square on the type-17 layer to test animationTime")
+    p.add_argument("--template", required=True, help="a known-good face to clone so it renders")
+    p.add_argument("--out", required=True)
+    p.add_argument("--frames", type=int, default=48)
+    p.add_argument("--ms", type=int, default=100, help="animationTime value (unit unknown; tune later)")
+    p.add_argument("--square", type=int, default=56)
+    p.set_defaults(fn=cmd_testanim)
 
     args = ap.parse_args(argv)
     if Image is None:
