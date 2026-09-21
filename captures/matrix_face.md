@@ -28,15 +28,20 @@ time — the build is deterministic (fixed rain seed).
 Header/size/CRC are all valid, so it passes `Protocol.watchFaceError` and uploads without stalling
 the watch.
 
-## Status
-The file format is correct: this face uploads to the watch cleanly and reaches 100% (the format, RLE
-and CRC are proven byte-exact against the vendor reference), where a stray image hangs the watch at 0%.
+## Status — confirmed working on hardware (2026-09-22)
+The format is correct end to end: a face uploads cleanly and reaches 100% (byte-exact vs the vendor
+reference), where a stray image hangs the watch at 0%.
 
-**But on hardware (2026-09-22) this minimal face renders as a black screen.** The watch stays fully
-responsive — you switch back to the stock face from the watch menus — it simply draws nothing. The
-lesson: this firmware needs the *full* element set a real face carries (both 466×466 layers, type 10
-**and** 17, plus the digit/date/battery elements), not just a background + analog hands. A face built
-by cloning the reference's element set and swapping only the background does render (see
-`tools/png2face.py fromtemplate`); that output embeds the vendor's element shapes, so it is for local
-testing only and is not committed here. A fully-original working face needs us to draw our own digit
-and date elements for those type codes — the next step.
+What the watch taught us about the two 466×466 layers:
+- **type 10 is the theme-chooser thumbnail.** The minimal from-scratch face here (type 10 + analog
+  hands) shows up correctly in the watch's theme chooser, but selecting it leaves the **active** face
+  **black** — the live screen is drawn from a different layer.
+- **type 17 is the live background**, and the active face also needs the digit/date/battery elements.
+
+So a working face needs the *full* element set. Cloning the reference's elements and swapping only the
+backgrounds (`tools/png2face.py fromtemplate`) renders perfectly: green digital rain, green analog
+hands, green digital time, weekday, date and battery — see `matrix_face_v2_watch.gif` (a 1 fps capture
+of that upload finishing and the face rendering on the watch). That `fromtemplate` output reuses the
+vendor's digit/hand shapes recoloured green, so it is kept for local testing only and is **not**
+committed. The committed `matrix_face_466x466.bin` is the fully-original file; making an original face
+that renders live needs us to draw our own type-17 background and digit/date elements — the next step.
