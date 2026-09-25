@@ -117,6 +117,7 @@ class WorkoutService : Service() {
                 val sportType = intent.getIntExtra(EXTRA_SPORT_TYPE, DEFAULT_SPORT_TYPE)
                 val fromWatch = intent.getBooleanExtra(EXTRA_FROM_WATCH, false)
                 ensureTracking()   // GPS warms up while the watch is being told to start
+                announceLowWatchBattery()   // warn out loud if the watch may die mid-session
                 command("start") { if (!controller.state.value.isActive) controller.start(sportType, fromWatch) }
             }
             // GPS is deliberately NOT stopped on pause (see ensureTracking): fixes keep coming so the track
@@ -366,6 +367,22 @@ class WorkoutService : Service() {
         App.graph.speaker.speak(text)              // logs every utterance at INFO, even when TTS is not ready
     }
 
+    /**
+     * At the start of a workout, say out loud when the watch battery is low, so the user can charge it before it
+     * dies mid-session and stops sending heart rate and steps. The watch's reported percentage runs hot: it calls
+     * itself "15%" when essentially flat and "30%" when only ~15% of real charge is left ([LOW_WATCH_BATTERY_PCT]).
+     * Uses a fresh reading when the link answers, otherwise the last-known status. Best-effort, never blocks the start.
+     */
+    private fun announceLowWatchBattery() {
+        scope.launch {
+            val pct = runCatching { App.graph.watch.readBattery() }.getOrNull()
+                ?: App.graph.watch.status.value.batteryPercent ?: return@launch
+            if (pct <= LOW_WATCH_BATTERY_PCT) {
+                speak("Watch battery is low, $pct percent. Charge the watch — below fifteen percent it stops recording heart rate and steps.")
+            }
+        }
+    }
+
     /** One collector of the controller's state: speaks the phase transitions and pauses the phone step counter. */
     private fun startSessionObserver() {
         if (sessionJob?.isActive == true) return
@@ -419,6 +436,9 @@ class WorkoutService : Service() {
 
     companion object {
         private const val TAG = "WorkoutService"
+        /** Watch-reported battery at or below this triggers the spoken low-battery warning at workout start.
+         * The watch's gauge runs hot: 30% reported ≈ 15% real, and it goes unusable near 15% reported. */
+        const val LOW_WATCH_BATTERY_PCT = 30
         const val ACTION_START = "au.buzz.ryzewave.workout.action.START"
         const val ACTION_PAUSE = "au.buzz.ryzewave.workout.action.PAUSE"
         const val ACTION_RESUME = "au.buzz.ryzewave.workout.action.RESUME"
