@@ -141,6 +141,7 @@ class RoomHealthRepository(
     }
 
     override suspend fun deleteWorkout(id: Long) {
+        db.trackPoints().deleteForWorkout(id)   // no-op for a merge (its points were reassigned first)
         db.workouts().deleteById(id)
     }
 

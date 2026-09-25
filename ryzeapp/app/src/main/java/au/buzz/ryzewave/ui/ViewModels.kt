@@ -346,6 +346,10 @@ data class WorkoutDetail(
 class WorkoutDetailViewModel(private val graph: Graph = App.graph) : RyzeViewModel() {
     private val id = MutableStateFlow(0L)
 
+    /** Set once this workout has been deleted, so the screen can navigate back. */
+    private val _deleted = MutableStateFlow(false)
+    val deleted: StateFlow<Boolean> = _deleted
+
     val workout: StateFlow<Workout?> =
         id.flatMapLatest { if (it == 0L) flowOf(null) else graph.repo.workout(it) }.stateIn(viewModelScope, started(), null)
     private val points: StateFlow<List<TrackPoint>> =
@@ -543,6 +547,18 @@ class WorkoutDetailViewModel(private val graph: Graph = App.graph) : RyzeViewMod
             (if (fill.isNotEmpty()) ", ${fill.size} HR points estimated" else "") +
             (avg?.let { ", avg $it bpm" } ?: "") + ")"
         summary + autoReexport()
+    }
+
+    /**
+     * Deletes this workout — offered only for a tiny accidental log (see the screen's gate). Removes its GPS fixes
+     * and the row; the heart-rate samples in its window are day-level readings, so they stay. Signals [deleted] so
+     * the screen pops back. Any Health Connect session already exported for it is left as-is.
+     */
+    fun deleteWorkout() = task("Delete log") {
+        val w = workout.value ?: return@task "No workout loaded"
+        graph.repo.deleteWorkout(w.id)
+        _deleted.value = true
+        "Deleted the ${Fmt.duration(w.durationSeconds)} log"
     }
 
     fun setExerciseType(exerciseType: Int) = task("Exercise type") {

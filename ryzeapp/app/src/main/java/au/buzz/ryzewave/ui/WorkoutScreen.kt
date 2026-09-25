@@ -373,6 +373,10 @@ private fun averagePace(w: Workout): Double =
     if (w.distanceMeters > 0.0 && w.durationSeconds > 0) w.durationSeconds / w.distanceMeters * 1000.0 else 0.0
 
 /** The workout-detail chart is its own screen: summary stats, HR + pace chart with km markers, GPX export. */
+/** A workout this short or this small is treated as an accidental start and offered a delete link. */
+private const val TINY_LOG_SECONDS = 30
+private const val TINY_LOG_METRES = 50.0
+
 @Composable
 fun WorkoutDetailScreen(id: Long, onBack: () -> Unit, vm: WorkoutDetailViewModel = viewModel(key = "workout-$id")) {
     LaunchedEffect(id) { vm.load(id) }
@@ -382,6 +386,8 @@ fun WorkoutDetailScreen(id: Long, onBack: () -> Unit, vm: WorkoutDetailViewModel
     val snackbar = remember { SnackbarHostState() }
     MessageSnackbar(message, vm::clearMessage, snackbar)
     val w = detail.workout
+    val deleted by vm.deleted.collectAsStateWithLifecycle()
+    LaunchedEffect(deleted) { if (deleted) onBack() }
 
     Scaffold(
         topBar = {
@@ -405,6 +411,35 @@ fun WorkoutDetailScreen(id: Long, onBack: () -> Unit, vm: WorkoutDetailViewModel
             if (w == null) {
                 Text("Loading…", style = MaterialTheme.typography.bodyMedium)
             } else {
+                // Tiny accidental log (under 30 s or under 50 m): offer a quick delete.
+                if (w.durationSeconds < TINY_LOG_SECONDS || w.distanceMeters < TINY_LOG_METRES) {
+                    var confirmDelete by remember { mutableStateOf(false) }
+                    ElevatedCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                "This is a tiny log (${Fmt.duration(w.durationSeconds)}, ${Fmt.metres(w.distanceMeters)}) — probably an accidental start.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = { confirmDelete = true }, enabled = !busy) {
+                                Text("Delete this log", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                    if (confirmDelete) {
+                        AlertDialog(
+                            onDismissRequest = { confirmDelete = false },
+                            title = { Text("Delete this log?") },
+                            text = { Text("This ${Fmt.duration(w.durationSeconds)} log will be permanently deleted.") },
+                            confirmButton = {
+                                TextButton(onClick = { confirmDelete = false; vm.deleteWorkout() }) {
+                                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                                }
+                            },
+                            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+                        )
+                    }
+                }
                 ElevatedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(storedSportName(w), style = MaterialTheme.typography.titleMedium)

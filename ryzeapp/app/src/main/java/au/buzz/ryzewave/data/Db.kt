@@ -413,6 +413,10 @@ interface TrackPointDao {
      * disjoint time windows, so the composite (workoutId, time) key cannot collide. */
     @Query("UPDATE track_point SET workoutId = :toId WHERE workoutId = :fromId")
     suspend fun reassign(fromId: Long, toId: Long)
+
+    /** Deletes a workout's GPS fixes (when the workout row itself is deleted). */
+    @Query("DELETE FROM track_point WHERE workoutId = :workoutId")
+    suspend fun deleteForWorkout(workoutId: Long)
 }
 
 @Dao
