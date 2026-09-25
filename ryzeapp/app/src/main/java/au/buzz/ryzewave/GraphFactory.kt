@@ -117,6 +117,10 @@ object GraphFactory {
         suspend fun exportNew(reason: String) {
             try {
                 if (!settings.healthConnectEnabled.first()) return
+                if (!settings.healthConnectAutoExport.first()) {
+                    Log.i(TAG, "Health Connect auto-export off; skipping export after $reason")
+                    return
+                }
                 val result = health.exportNew()
                 Log.i(TAG, "Health Connect export after $reason: $result")
             } catch (t: Throwable) {

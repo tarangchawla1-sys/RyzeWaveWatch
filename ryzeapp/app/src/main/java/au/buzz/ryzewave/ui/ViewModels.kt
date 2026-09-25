@@ -34,6 +34,7 @@ import au.buzz.ryzewave.workout.HeartRateRecovery
 import au.buzz.ryzewave.workout.HrEstimator
 import au.buzz.ryzewave.workout.RestingHrBaseline
 import au.buzz.ryzewave.workout.WorkoutController
+import au.buzz.ryzewave.workout.WorkoutMerge
 import au.buzz.ryzewave.core.RestingHr
 import au.buzz.ryzewave.core.SampleSource
 import au.buzz.ryzewave.workout.StrideCalibration
@@ -373,6 +374,24 @@ class WorkoutDetailViewModel(private val graph: Graph = App.graph) : RyzeViewMod
     }.stateIn(viewModelScope, started(), WorkoutDetail())
 
     /**
+     * Push this edited session to Health Connect and return a suffix for the action's message. Respects both the
+     * master switch and the "Auto-Export Immediately" toggle: with auto-export off nothing is pushed and the user
+     * is told to press Export Now. Never throws (a failed export is reported, not fatal to the repair).
+     */
+    private suspend fun autoReexport(): String {
+        if (!graph.settings.healthConnectEnabled.first()) return ""
+        if (!graph.settings.healthConnectAutoExport.first()) return "; auto-export is off — press Export Now when ready"
+        return try {
+            graph.health.exportNew()
+            ", re-exported to Health Connect"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            "; Health Connect re-export failed: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    /**
      * Replay the physiological estimator over this workout and replace the readings it rejects as wrist dropouts
      * with its estimate, keeping the watch's value beside them. Then the row's average, maximum and calories are
      * recomputed from the corrected series and the workout is re-exported. The warm-up and recovery ramps are
@@ -420,15 +439,7 @@ class WorkoutDetailViewModel(private val graph: Graph = App.graph) : RyzeViewMod
         val lo = changed.minOf { it.time }; val hi = changed.maxOf { it.time }
         val summary = "Repaired ${changed.size} readings (${Fmt.time(lo)}-${Fmt.time(hi)}), watch ${changed.map { it.measured!! }.average().toInt()} -> about ${changed.map { it.bpm }.average().toInt()} bpm; " +
             "average now $avg, max $mx, ${kcal.roundToInt()} kcal (${if (delta >= 0) "+" else ""}${delta.roundToInt()})"
-        if (!graph.settings.healthConnectEnabled.first()) return@task summary
-        try {
-            graph.health.exportNew()
-            "$summary, re-exported to Health Connect"
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            "$summary; Health Connect re-export failed: ${e.message ?: e.javaClass.simpleName}"
-        }
+        summary + autoReexport()
     }
 
     fun load(workoutId: Long) {
@@ -469,30 +480,76 @@ class WorkoutDetailViewModel(private val graph: Graph = App.graph) : RyzeViewMod
         graph.repo.insertTrackPoints(r.points)
         graph.repo.updateWorkout(w.copy(distanceMeters = r.distanceMeters))
         val summary = "Rebuilt from ${r.points.size} breadcrumb points (${r.accepted} accepted): ${Fmt.metres(r.distanceMeters)}"
-        if (!graph.settings.healthConnectEnabled.first()) return@task summary
-        try {
-            graph.health.exportNew()
-            "$summary, re-exported to Health Connect"
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            "$summary; Health Connect re-export failed: ${e.message ?: e.javaClass.simpleName}"
+        summary + autoReexport()
+    }
+
+    /**
+     * Merge this workout with the adjacent fragments of the same session (the user stopped and re-started, or the
+     * watch died mid-run) into a single log, and reconcile the gaps. GPS fixes from the absorbed fragments are
+     * re-pointed onto the earliest row; heart rate across a flat-battery stretch is synthesised from the readings
+     * that survived on either side; still-flagged watch readings are repaired; and the row's totals — duration,
+     * distance, steps, calories, average/max HR and HRR — are recomputed from the reconciled series. The absorbed
+     * rows are then deleted and the session re-exported (subject to Auto-Export).
+     */
+    fun mergeWithPriorLog() = task("Merge logs") {
+        val w = workout.value ?: return@task "No workout loaded"
+        if (w.end == null) return@task "Workout not finished"
+        val chain = WorkoutMerge.chainAround(w, graph.repo.workouts().first())
+        if (chain.size < 2) {
+            return@task "No adjacent logs to merge (nothing within ${WorkoutMerge.CHAIN_GAP_MS / 60_000} min of this one)"
         }
+        val survivor = chain.first()
+        val absorbed = chain.drop(1)
+        val fields = WorkoutMerge.mergeFields(chain)
+
+        // 1. re-point every absorbed fragment's GPS onto the survivor, then read the combined track
+        absorbed.forEach { graph.repo.reassignTrackPoints(it.id, survivor.id) }
+        val points = graph.repo.trackPointsOnce(survivor.id)
+
+        // 2. synthesise heart rate across the stretches the watch could not measure
+        val samples = graph.repo.hrBetween(fields.start, fields.end + HR_MARGIN_MS).first()
+        val workoutSamples = samples.filter { it.source == SampleSource.WORKOUT }
+        val fill = WorkoutMerge.fillHrGaps(fields.start, fields.end, workoutSamples, samples)
+        if (fill.isNotEmpty()) graph.repo.upsertHr(fill)
+
+        // 3. repair any still-flagged watch readings (already-repaired ones are left alone)
+        val resting = RestingHrBaseline.of(
+            graph.repo.hrSince(fields.start - RestingHrBaseline.LOOKBACK_MS).filter { it.time < fields.start }
+        )
+        val changed = HrEstimator.repair(HrEstimator.replay(points, workoutSamples, resting))
+        if (changed.isNotEmpty()) graph.repo.upsertHr(changed)
+
+        // 4. recompute the row from the reconciled series
+        val finalHr = graph.repo.hrBetween(fields.start, fields.end + HR_MARGIN_MS).first()
+            .filter { it.source == SampleSource.WORKOUT && it.time in fields.start..fields.end }
+        val avg = finalHr.map { it.bpm }.average().let { if (it.isNaN()) survivor.avgHr else it.roundToInt() }
+        val mx = finalHr.maxOfOrNull { it.bpm } ?: survivor.maxHr
+        val rec = if (points.isNotEmpty() && finalHr.isNotEmpty()) HeartRateRecovery.of(points, finalHr) else null
+        graph.repo.updateWorkout(
+            survivor.copy(
+                start = fields.start, end = fields.end, durationSeconds = fields.durationSeconds,
+                distanceMeters = fields.distanceMeters, steps = fields.steps, phoneSteps = fields.phoneSteps,
+                calories = fields.calories, avgHr = avg, maxHr = mx,
+                hrrPeak = rec?.peakHr ?: survivor.hrrPeak, hrr1 = rec?.drop1min ?: survivor.hrr1,
+                hrr2 = rec?.drop2min ?: survivor.hrr2,
+            )
+        )
+        // 5. drop the absorbed rows and view the merged one
+        absorbed.forEach { graph.repo.deleteWorkout(it.id) }
+        id.value = survivor.id
+
+        val summary = "Merged ${chain.size} logs into one ${fields.durationSeconds / 60}-min session " +
+            "(${Fmt.metres(fields.distanceMeters)}, ${fields.steps ?: 0} steps" +
+            (if (fill.isNotEmpty()) ", ${fill.size} HR points estimated" else "") +
+            (avg?.let { ", avg $it bpm" } ?: "") + ")"
+        summary + autoReexport()
     }
 
     fun setExerciseType(exerciseType: Int) = task("Exercise type") {
         val w = workout.value ?: return@task "No workout loaded"
         graph.repo.updateWorkout(w.copy(exerciseTypeOverride = exerciseType))
         val label = HealthConnectMapping.exerciseTypeLabel(exerciseType)
-        if (!graph.settings.healthConnectEnabled.first()) return@task "Exercise type set to $label"
-        try {
-            graph.health.exportNew()
-            "Exercise type set to $label and re-exported to Health Connect"
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            "Exercise type set to $label; Health Connect re-export failed: ${e.message ?: e.javaClass.simpleName}"
-        }
+        "Exercise type set to $label" + autoReexport()
     }
 
     companion object {
@@ -522,6 +579,8 @@ class SettingsViewModel(
     val stride: StateFlow<StrideSettings> = graph.settings.stride.stateIn(viewModelScope, started(), StrideSettings())
     val healthConnectEnabled: StateFlow<Boolean> =
         graph.settings.healthConnectEnabled.stateIn(viewModelScope, started(), false)
+    val healthConnectAutoExport: StateFlow<Boolean> =
+        graph.settings.healthConnectAutoExport.stateIn(viewModelScope, started(), true)
     val status: StateFlow<WatchStatus> = graph.watch.status
 
     /** Outcome of the most recent Health Connect export (manual or after a sync), for the Health section. */
@@ -658,6 +717,11 @@ class SettingsViewModel(
 
     fun setHealthConnectEnabled(on: Boolean) = task("Health Connect", exclusive = false) {
         graph.settings.setHealthConnectEnabled(on)
+        null
+    }
+
+    fun setHealthConnectAutoExport(on: Boolean) = task("Auto-export", exclusive = false) {
+        graph.settings.setHealthConnectAutoExport(on)
         null
     }
 

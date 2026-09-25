@@ -140,6 +140,14 @@ class RoomHealthRepository(
         db.workouts().update(workout.toEntity(clock()))
     }
 
+    override suspend fun deleteWorkout(id: Long) {
+        db.workouts().deleteById(id)
+    }
+
+    override suspend fun reassignTrackPoints(fromId: Long, toId: Long) {
+        db.trackPoints().reassign(fromId, toId)
+    }
+
     /**
      * Closes every workout row that has no end and was last written before [before] (a crash, or the historical
      * stop-cancellation race): its end becomes the best estimate available — the later of the last stored track

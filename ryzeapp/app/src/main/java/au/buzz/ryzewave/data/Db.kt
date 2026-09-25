@@ -345,6 +345,11 @@ interface WorkoutDao {
     @Update
     suspend fun update(row: WorkoutEntity)
 
+    /** Deletes one workout row (used when its fragments are merged into another). Track points are re-pointed
+     * first; heart-rate/steps rows are time-range linked, not owned, so they are left in place. */
+    @Query("DELETE FROM workout WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     /** Most recent first. */
     @Query("SELECT * FROM workout ORDER BY start DESC")
     fun all(): Flow<List<WorkoutEntity>>
@@ -403,6 +408,11 @@ interface TrackPointDao {
 
     @Query("SELECT MAX(time) FROM track_point WHERE workoutId = :workoutId")
     suspend fun lastTimeFor(workoutId: Long): Long?
+
+    /** Re-points every GPS fix of [fromId] onto [toId] (merging fragments into one workout). Fragments occupy
+     * disjoint time windows, so the composite (workoutId, time) key cannot collide. */
+    @Query("UPDATE track_point SET workoutId = :toId WHERE workoutId = :fromId")
+    suspend fun reassign(fromId: Long, toId: Long)
 }
 
 @Dao

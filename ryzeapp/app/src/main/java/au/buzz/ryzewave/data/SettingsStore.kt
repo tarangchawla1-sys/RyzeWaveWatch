@@ -53,6 +53,9 @@ class DataStoreSettingsStore(private val dataStore: DataStore<Preferences>) : Se
     override val healthConnectEnabled: Flow<Boolean> =
         prefs.map { SettingsKeys.readHealthConnectEnabled(it) }.distinctUntilChanged()
 
+    override val healthConnectAutoExport: Flow<Boolean> =
+        prefs.map { it[SettingsKeys.HEALTH_CONNECT_AUTO_EXPORT] ?: true }.distinctUntilChanged()
+
     override val breadcrumbEnabled: Flow<Boolean> =
         prefs.map { it[SettingsKeys.BREADCRUMB_ENABLED] ?: false }.distinctUntilChanged()
 
@@ -77,6 +80,10 @@ class DataStoreSettingsStore(private val dataStore: DataStore<Preferences>) : Se
 
     override suspend fun setHealthConnectEnabled(on: Boolean) {
         dataStore.edit { SettingsKeys.writeHealthConnectEnabled(it, on) }
+    }
+
+    override suspend fun setHealthConnectAutoExport(on: Boolean) {
+        dataStore.edit { it[SettingsKeys.HEALTH_CONNECT_AUTO_EXPORT] = on }
     }
 
     override suspend fun setBreadcrumbEnabled(on: Boolean) {
@@ -162,6 +169,7 @@ object SettingsKeys {
     val RUN_STRIDE_M = doublePreferencesKey("run_stride_m")
 
     val HEALTH_CONNECT_ENABLED = booleanPreferencesKey("health_connect_enabled")
+    val HEALTH_CONNECT_AUTO_EXPORT = booleanPreferencesKey("health_connect_auto_export")
     val AUTO_CONNECT = booleanPreferencesKey("auto_connect")
     val BREADCRUMB_ENABLED = booleanPreferencesKey("breadcrumb_enabled")
 

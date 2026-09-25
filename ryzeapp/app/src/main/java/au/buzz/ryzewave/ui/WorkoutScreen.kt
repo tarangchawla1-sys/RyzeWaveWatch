@@ -439,6 +439,9 @@ fun WorkoutDetailScreen(id: Long, onBack: () -> Unit, vm: WorkoutDetailViewModel
                         Spacer(Modifier.height(8.dp))
                         TrackPlot(detail.points)
                         TextButton(onClick = vm::rebuildFromBreadcrumb) { Text("Rebuild from breadcrumb") }
+                        TextButton(onClick = vm::mergeWithPriorLog, enabled = !busy) {
+                            Text("Merge with prior log & reconcile")
+                        }
                         if (detail.points.isNotEmpty()) {
                             Text(
                                 "Line: accepted fixes · dots: rejected fixes · green start, red end · rings: whole km · north up",

@@ -25,6 +25,12 @@ interface HealthRepository {
     suspend fun updateWorkout(workout: Workout)
     suspend fun insertTrackPoints(points: List<TrackPoint>)
 
+    /** Deletes one workout row (its fragments have been merged into another). */
+    suspend fun deleteWorkout(id: Long) {}
+
+    /** Re-points every GPS fix of [fromId] onto [toId] when merging fragments. */
+    suspend fun reassignTrackPoints(fromId: Long, toId: Long) {}
+
     // ---- reads for the UI (Flows update live)
     fun dailySummary(dayStart: Long): Flow<DailySummary>
     fun stepsForDay(dayStart: Long): Flow<List<StepsHour>>
@@ -81,11 +87,19 @@ interface SettingsStore {
     val sampling: Flow<SamplingSettings>
     val stride: Flow<StrideSettings>
     val healthConnectEnabled: Flow<Boolean>
+
+    /**
+     * When on (the default), a finished workout, a sync, or a per-workout repair pushes to Health Connect straight
+     * away. When off, nothing exports automatically and only the manual "Export Now" button pushes. This gates the
+     * automatic exports; it does not disable the master switch above.
+     */
+    val healthConnectAutoExport: Flow<Boolean> get() = kotlinx.coroutines.flow.flowOf(true)
     suspend fun setWatchMac(mac: String?)
     suspend fun setProfile(p: UserProfile)
     suspend fun setSampling(s: SamplingSettings)
     suspend fun setStride(s: StrideSettings)
     suspend fun setHealthConnectEnabled(on: Boolean)
+    suspend fun setHealthConnectAutoExport(on: Boolean) {}
 
     // ---- notification forwarding (additive, defaults = feature off) ----
     /** Master switch for forwarding phone notifications to the watch. Default false. */

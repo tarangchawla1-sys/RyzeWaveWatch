@@ -74,6 +74,7 @@ fun SettingsScreen(vm: SettingsViewModel = viewModel()) {
     val sampling by vm.sampling.collectAsStateWithLifecycle()
     val stride by vm.stride.collectAsStateWithLifecycle()
     val hcEnabled by vm.healthConnectEnabled.collectAsStateWithLifecycle()
+    val hcAutoExport by vm.healthConnectAutoExport.collectAsStateWithLifecycle()
     val status by vm.status.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val scanResults by vm.scanResults.collectAsStateWithLifecycle()
@@ -141,11 +142,12 @@ fun SettingsScreen(vm: SettingsViewModel = viewModel()) {
             )
             HealthSection(
                 enabled = hcEnabled, sdkStatus = sdkStatus, granted = granted, routeMissing = optionalMissing.isNotEmpty(),
-                busy = busy || exporting, lastExport = lastExport,
+                busy = busy || exporting, lastExport = lastExport, autoExport = hcAutoExport,
                 onToggle = { on ->
                     vm.setHealthConnectEnabled(on)
                     if (on && !granted) health.request()     // arming the export without permissions is pointless
                 },
+                onToggleAuto = vm::setHealthConnectAutoExport,
                 onGrant = health::request, onExport = vm::exportNow,
             )
             NotificationsSection(
@@ -569,7 +571,9 @@ private fun HealthSection(
     routeMissing: Boolean,
     busy: Boolean,
     lastExport: ExportResult?,
+    autoExport: Boolean,
     onToggle: (Boolean) -> Unit,
+    onToggleAuto: (Boolean) -> Unit,
     onGrant: () -> Unit,
     onExport: () -> Unit,
 ) {
@@ -577,6 +581,12 @@ private fun HealthSection(
     SectionCard("Health Connect") {
         Text(healthSdkLabel(sdkStatus), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SwitchRow("Export to Health Connect", enabled, enabled = available, onChange = onToggle)
+        SwitchRow("Auto-Export Immediately", autoExport, enabled = available && enabled, onChange = onToggleAuto)
+        Text(
+            if (autoExport) "Finished workouts and syncs export straight away."
+            else "Off: nothing exports on its own — use Export now below when you are ready.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         // `granted` is the exporter's own test (the required write permissions), so this status, the Export now
         // button and the background exports agree; the route permission is optional and only gets a hint.
         Text(
