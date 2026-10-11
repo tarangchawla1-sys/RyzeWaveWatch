@@ -135,6 +135,63 @@ class HrEstimatorTest {
         assertTrue("100 bpm while standing is plausible", !v.moving)
     }
 
+    /**
+     * Buzz, 2026-10-11: walking down the hill at the end of the usual route, the watch read 111-123 — correctly —
+     * and the fixed 125 floor flagged it, so the repair wrote estimates 10-15 bpm too high. On a descent the floor
+     * yields and the target falls with the slope.
+     */
+    @Test
+    fun theDownhillWalkAtTheEndOfTheRouteIsNotFlagged() {
+        val f = load("hr_downhill_walk_20261011")
+        val m = minutes(HrEstimator.replay(f.points, f.samples, f.restingBpm))
+        for (min in 26..29) {
+            val (watch, est, flagged) = m.getValue(min)
+            assertEquals("descent minute $min is not flagged", 0.0, flagged, 0.0)
+            assertTrue("minute $min: estimate $est follows the watch $watch", abs(watch - est) <= 4)
+        }
+        assertTrue("the watch really was under the old floor", m.getValue(28).first < 125)
+    }
+
+    @Test
+    fun aRepairUnderTheOldFloorIsUndoneByTheNewRule() {
+        // the downhill readings as the phone stored them on 2026-10-11: replaced by an estimate ~13 bpm too high
+        val f = load("hr_downhill_walk_20261011")
+        val stored = f.samples.map { s ->
+            if (s.time in 27 * 60_000L..29 * 60_000L) s.copy(bpm = 133, measured = s.bpm, flagged = true) else s
+        }
+        val overwritten = stored.count { it.repaired }
+        val changed = HrEstimator.repair(HrEstimator.replay(f.points, stored, f.restingBpm))
+        val restored = changed.filter { !it.repaired }
+        assertEquals("every overwritten reading gets the watch value back", overwritten, restored.size)
+        for (s in restored) assertEquals(f.samples.first { it.time == s.time }.bpm, s.bpm)
+        // nothing on the descent is replaced again (the two short level-ground stretches after it may still be)
+        assertEquals("nothing on the descent is replaced", 0, changed.count { it.repaired && it.time in 26 * 60_000L..30 * 60_000L })
+    }
+
+    @Test
+    fun theFloorYieldsOnADescentButNotOnTheLevel() {
+        /** Warmed up at 135 bpm walking briskly on the level, then 90 s at [climbMps] while the heart eases to 117. */
+        fun walk(climbMps: Double): HrEstimator.Verdict {
+            val e = HrEstimator(restingBpm = 65)
+            var t = 0L
+            var alt = 100.0
+            for (i in 0..180) { t += 1000; e.onFix(t, 1.4, alt); e.onHr(t, 135) }
+            assertTrue(e.isWarmedUp)
+            var v = e.onHr(t, 135)
+            for (i in 1..90) {
+                t += 1000; alt += climbMps
+                e.onFix(t, 1.4, alt)
+                v = e.onHr(t, 135 - (18 * i) / 90)
+            }
+            return v
+        }
+        val level = walk(0.0)
+        assertTrue("on the level 117 while moving is still below the floor and flagged", !level.accepted && level.flagged)
+        val downhill = walk(-0.07)  // a 5 % descent at 1.4 m/s
+        assertTrue("on a 5 % descent 117 is believed", downhill.accepted && !downhill.flagged)
+        assertTrue("estimate ${downhill.estimate} follows it", downhill.estimate in 114..122)
+    }
+
     @Test
     fun recoveryIsMeasuredFromTheLastStrideNotTheStopButton() {
         val f = load("hr_dropout_run_20260919")

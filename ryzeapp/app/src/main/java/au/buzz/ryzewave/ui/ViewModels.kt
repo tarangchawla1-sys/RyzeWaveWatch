@@ -397,9 +397,10 @@ class WorkoutDetailViewModel(private val graph: Graph = App.graph) : RyzeViewMod
 
     /**
      * Replay the physiological estimator over this workout and replace the readings it rejects as wrist dropouts
-     * with its estimate, keeping the watch's value beside them. Then the row's average, maximum and calories are
-     * recomputed from the corrected series and the workout is re-exported. The warm-up and recovery ramps are
-     * never candidates (see [HrEstimator]).
+     * with its estimate, keeping the watch's value beside them; readings an earlier rule replaced but the current
+     * one believes get the watch's value back. Then the row's average, maximum and calories are recomputed from
+     * the corrected series and the workout is re-exported. The warm-up and recovery ramps are never candidates
+     * (see [HrEstimator]).
      */
     fun repairHeartRate() = task("Repair heart rate") {
         val w = workout.value ?: return@task "No workout loaded"
@@ -424,11 +425,13 @@ class WorkoutDetailViewModel(private val graph: Graph = App.graph) : RyzeViewMod
         val wKg = profile.weightKg.toDouble()
         fun perMin(bpm: Int) = maxOf(WorkoutController.hrCaloriesPerMinute(bpm, wKg, profile.age, profile.male), WorkoutController.STANDING_MET * wKg / 60.0)
         var delta = 0.0
+        val before = samples.associate { it.time to it.bpm }
         val byTime = changed.sortedBy { it.time }
         for (i in 1 until byTime.size) {
             val dtMin = (byTime[i].time - byTime[i - 1].time) / 60_000.0
             if (dtMin <= 0.0 || dtMin > 0.5) continue
-            delta += (perMin(byTime[i].bpm) - perMin(byTime[i].measured!!)) * dtMin
+            val old = before[byTime[i].time] ?: continue
+            delta += (perMin(byTime[i].bpm) - perMin(old)) * dtMin
         }
         val kcal = w.calories + delta
         val avg = corrected.map { it.bpm }.average().toInt()
@@ -440,8 +443,16 @@ class WorkoutDetailViewModel(private val graph: Graph = App.graph) : RyzeViewMod
                 hrrPeak = rec?.peakHr ?: w.hrrPeak, hrr1 = rec?.drop1min ?: w.hrr1, hrr2 = rec?.drop2min ?: w.hrr2,
             )
         )
-        val lo = changed.minOf { it.time }; val hi = changed.maxOf { it.time }
-        val summary = "Repaired ${changed.size} readings (${Fmt.time(lo)}-${Fmt.time(hi)}), watch ${changed.map { it.measured!! }.average().toInt()} -> about ${changed.map { it.bpm }.average().toInt()} bpm; " +
+        val replaced = changed.filter { it.repaired }
+        val restored = changed.size - replaced.size
+        val parts = buildList {
+            if (replaced.isNotEmpty()) {
+                val lo = replaced.minOf { it.time }; val hi = replaced.maxOf { it.time }
+                add("Repaired ${replaced.size} readings (${Fmt.time(lo)}-${Fmt.time(hi)}), watch ${replaced.map { it.measured!! }.average().toInt()} -> about ${replaced.map { it.bpm }.average().toInt()} bpm")
+            }
+            if (restored > 0) add("restored $restored watch readings an older rule had replaced")
+        }
+        val summary = parts.joinToString("; ").replaceFirstChar { it.uppercase() } + "; " +
             "average now $avg, max $mx, ${kcal.roundToInt()} kcal (${if (delta >= 0) "+" else ""}${delta.roundToInt()})"
         summary + autoReexport()
     }
@@ -516,7 +527,7 @@ class WorkoutDetailViewModel(private val graph: Graph = App.graph) : RyzeViewMod
         val fill = WorkoutMerge.fillHrGaps(fields.start, fields.end, workoutSamples, samples)
         if (fill.isNotEmpty()) graph.repo.upsertHr(fill)
 
-        // 3. repair any still-flagged watch readings (already-repaired ones are left alone)
+        // 3. repair any still-flagged watch readings (already-repaired ones are left alone, stale repairs undone)
         val resting = RestingHrBaseline.of(
             graph.repo.hrSince(fields.start - RestingHrBaseline.LOOKBACK_MS).filter { it.time < fields.start }
         )

@@ -1138,6 +1138,19 @@ recomputes average/max/calories and re-exports. `workout/HeartRateRecovery` repo
 minutes after the last exercise bout (a bout is ≥ 3 min at exercise pace; a fix gap of 15 s counts as stopped),
 with the Cleveland Clinic one-minute bands as a label.
 
+**Downhill (2026-10-11).** Buzz: the estimate ran 10-15 bpm high walking downhill near the end of the usual route.
+Cause: on a 2-5 % descent at walking pace the heart really sits at 111-123, the fixed 125 floor rejected those
+readings, and after 15 s they were flagged and overwritten (107 samples on 2026-10-11). A within-session refit over
+31 GPS workouts (38 000 moving samples, inputs lagged 60-75 s) gives ~120-135 bpm per m/s of descent (90 % CI 80-165)
+against the old 19.3, so the target now uses 120 below level (the climb side keeps 19.3; its refit CI, 28-141, is too
+wide), and the floor drops 150 bpm per m/s of altitude lost over the last 90 s, capped at 15 (never below 110).
+Replayed over the 31 workouts the downhill false flags go (2026-10-10, 10-01, 09-07 entirely, the 10-11 descent's 83
+samples), the 2026-09-19 dropout is still flagged sample for sample, and descent samples off by > 8 bpm fall from
+6.0 % to 1.6 %. "Repair heart rate" now judges each sample on the watch's own reading (`measured` once repaired) and
+also undoes an earlier repair the current rule no longer flags, so older walks can get their real readings back.
+Caveat: on 2026-10-07 minutes 3-6 (watch 107-118 between 137 and 142 at a steady jog, likely a real dropout, on a
+descent) the relaxed floor accepts about 60 more samples than before; do not re-repair that workout.
+
 ## Daily vitals: resting heart rate and heart-rate recovery (2026-09-19)
 
 Two figures Buzz asked for, computed automatically and shown on the Home screen's Vitals card:

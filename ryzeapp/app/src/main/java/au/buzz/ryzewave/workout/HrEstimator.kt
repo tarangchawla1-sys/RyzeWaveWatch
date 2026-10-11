@@ -33,11 +33,26 @@ import kotlin.math.sqrt
  * ramps down to the resting rate ([restingBpm], from the last day's periodic samples), so a stop is predicted as a
  * fall to rest rather than as a fault.
  *
+ * **Downhill.** A descent lowers the heart far more than that fit allowed. Refitted within each session over 31
+ * GPS workouts (2026-09-07 to 2026-10-11, 38 000 moving samples, inputs lagged 60-75 s like the heart): about
+ * 120-135 bpm per m/s of descent (session-bootstrap 90 % interval 80-165), so a 5 % descent at walking pace is
+ * worth some 8-10 bpm, not 1-2 (Buzz, 2026-10-11: "over-predicts by 10-15 walking downhill at the very end").
+ * The target uses [TARGET_PER_DESCENT_MPS] below level; the climb side keeps the old fit, whose refit interval is
+ * too wide (28-141) to move it on. The floor yields too: see the gate.
+ *
  * **The gate.** Each watch reading is tested against the prediction's innovation covariance; one further than
  * [GATE_SIGMA] standard deviations away is rejected, and the filter coasts on physiology instead. A reading below
  * the wearer's exercising floor ([floorBpm]; "physically impossible for my heart rate to get under 125 while
  * exercising") is rejected outright while moving. Rejections for longer than [FLAG_MS] make the reading
  * *flagged*, and [Verdict.wrongByPercent] says by how much.
+ *
+ * The floor is for level ground. On a descent it drops by [FLOOR_RELIEF_PER_DESCENT_MPS] per m/s of altitude lost
+ * over the last [DESCENT_WINDOW_MS] (at most [FLOOR_RELIEF_CAP_BPM]): walking down the hill at the end of the
+ * usual route takes this wearer's heart to 111-123, which the fixed floor rejected and the repair then
+ * overwrote with an estimate 10-15 bpm too high. Replayed over the 31 workouts this removes the downhill false
+ * flags (2026-10-10, -11, 09-07, 10-01 entirely; the 10-11 descent's 83 samples) while the 2026-09-19 dropout,
+ * on level ground, is still flagged sample for sample. A longer window than the target's [CLIMB_WINDOW_MS]
+ * because GPS altitude is noisy and a lone glitch must not open the floor; the cap keeps it at 110 or above.
  *
  * **The ramps are protected on purpose.** The climb at the start and the fall after the last stride are the parts
  * of the trace that describe recovery and fitness, and they must never be "corrected". Two rules do that: the
@@ -54,6 +69,7 @@ class HrEstimator(
     private val targetIntercept: Double = TARGET_INTERCEPT,
     private val targetPerMps: Double = TARGET_PER_MPS,
     private val targetPerClimbMps: Double = TARGET_PER_CLIMB_MPS,
+    private val targetPerDescentMps: Double = TARGET_PER_DESCENT_MPS,
 ) {
     /** The estimator's view of one watch reading. */
     data class Verdict(
@@ -86,6 +102,8 @@ class HrEstimator(
     private var lastFixTime = 0L
     private var climbRate = 0.0
     private val altitudes = ArrayDeque<Pair<Long, Double>>()
+    private var descentRate = 0.0
+    private val descentAltitudes = ArrayDeque<Pair<Long, Double>>()
 
     // gating
     private var rejectedSince = 0L
@@ -99,6 +117,7 @@ class HrEstimator(
     fun reset() {
         hr = 0.0; offset = 0.0; p00 = 100.0; p01 = 0.0; p11 = 25.0; started = false; lastHrTime = 0L
         smoothedSpeed = 0.0; haveSpeed = false; lastFixTime = 0L; climbRate = 0.0; altitudes.clear()
+        descentRate = 0.0; descentAltitudes.clear()
         rejectedSince = 0L; warmedUp = false; atFloorSince = 0L
     }
 
@@ -119,6 +138,10 @@ class HrEstimator(
             while (altitudes.size > 1 && time - altitudes.first().first > CLIMB_WINDOW_MS) altitudes.removeFirst()
             val (t0, a0) = altitudes.first()
             climbRate = if (time > t0) (altitudeM - a0) / ((time - t0) / 1000.0) else 0.0
+            descentAltitudes.addLast(time to altitudeM)
+            while (descentAltitudes.size > 1 && time - descentAltitudes.first().first > DESCENT_WINDOW_MS) descentAltitudes.removeFirst()
+            val (d0, b0) = descentAltitudes.first()
+            descentRate = if (time - d0 >= DESCENT_MIN_SPAN_MS) (altitudeM - b0) / ((time - d0) / 1000.0) else 0.0
         }
     }
 
@@ -157,7 +180,7 @@ class HrEstimator(
         // ---- gate
         val s = q00 + R_WATCH
         val innovation = bpm - hrPred
-        val belowFloor = warmedUp && moving && bpm < floorBpm
+        val belowFloor = warmedUp && moving && bpm < floor()
         val implausible = belowFloor || abs(innovation) > GATE_SIGMA * sqrt(s)
         val accepted: Boolean
         if (implausible) {
@@ -191,15 +214,20 @@ class HrEstimator(
 
     /** Steady-state heart rate for the current effort. */
     private fun target(speed: Double, climb: Double, off: Double, moving: Boolean): Double {
-        val running = targetIntercept + targetPerMps * speed + targetPerClimbMps * climb + off
+        val slope = if (climb >= 0.0) targetPerClimbMps * climb else targetPerDescentMps * climb
+        val running = targetIntercept + targetPerMps * speed + slope + off
         var t = when {
             speed >= MOVING_MPS -> running
             speed <= RAMP_LOW_MPS -> restingBpm.toDouble()
             else -> restingBpm + (running - restingBpm) * rampFraction(speed)
         }
-        if (warmedUp && moving) t = max(t, floorBpm.toDouble())
+        if (warmedUp && moving) t = max(t, floor())
         return min(t, hrMaxBpm.toDouble())
     }
+
+    /** The exercising floor, lowered on a sustained descent (see the class doc). Warm-up still uses [floorBpm]. */
+    private fun floor(): Double =
+        floorBpm - min(FLOOR_RELIEF_PER_DESCENT_MPS * max(-descentRate, 0.0), FLOOR_RELIEF_CAP_BPM)
 
     private fun rampFraction(speed: Double): Double =
         ((speed - RAMP_LOW_MPS) / (MOVING_MPS - RAMP_LOW_MPS)).coerceIn(0.0, 1.0)
@@ -213,6 +241,15 @@ class HrEstimator(
         const val TARGET_INTERCEPT = 134.0
         const val TARGET_PER_MPS = 7.0
         const val TARGET_PER_CLIMB_MPS = 19.3
+        /** Below level: bpm per m/s of altitude lost (the 2026-10-11 within-session refit, see the class doc). */
+        const val TARGET_PER_DESCENT_MPS = 120.0
+
+        /** The floor drops this many bpm per m/s of descent over [DESCENT_WINDOW_MS], by at most the cap. */
+        const val FLOOR_RELIEF_PER_DESCENT_MPS = 150.0
+        const val FLOOR_RELIEF_CAP_BPM = 15.0
+        const val DESCENT_WINDOW_MS = 90_000L
+        /** A descent is only measured over at least this much altitude history. */
+        const val DESCENT_MIN_SPAN_MS = 20_000L
 
         /** Heart-rate onset and recovery time constants. */
         const val TAU_UP_S = 45.0
@@ -249,7 +286,8 @@ class HrEstimator(
         /**
          * Replay a finished workout: returns the workout's samples with [HrSample.estimate] and [HrSample.flagged]
          * filled in, in time order. Used by the repair action and the tests. [points] and [samples] may be in any
-         * order; paused fixes are ignored.
+         * order; paused fixes are ignored. Each sample is judged on the watch's own reading — [HrSample.measured]
+         * when an earlier repair replaced [HrSample.bpm] — so a replay under a changed rule sees what the watch said.
          */
         fun replay(
             points: List<TrackPoint>,
@@ -269,7 +307,7 @@ class HrEstimator(
                     fi++
                 }
                 if (fi > 0 && s.time - fixes[fi - 1].time > NO_FIX_MS) estimator.onNoFix(s.time)
-                val v = estimator.onHr(s.time, s.bpm)
+                val v = estimator.onHr(s.time, s.measured ?: s.bpm)
                 // a flag only counts as a dropout while warmed up and moving: the ramps are never candidates
                 val dropout = v.flagged && v.warmedUp && v.moving
                 out += s.copy(estimate = v.estimate, flagged = dropout)
@@ -278,12 +316,21 @@ class HrEstimator(
         }
 
         /**
-         * The repair for a replayed list: every flagged sample gets [HrSample.bpm] replaced by its estimate, with
-         * the watch value kept in [HrSample.measured]. Already-repaired samples are left alone. Returns only the
-         * samples that changed.
+         * The repair for a replayed list. Returns only the samples that change:
+         *  - a flagged watch reading gets [HrSample.bpm] replaced by its estimate, the watch value kept in
+         *    [HrSample.measured];
+         *  - an earlier repair the current rule no longer flags is undone, the watch value going back into
+         *    [HrSample.bpm] (walks repaired under the fixed floor before the 2026-10-11 downhill change get their
+         *    real readings back).
+         * A sample that is still flagged and already repaired is left alone.
          */
-        fun repair(replayed: List<HrSample>): List<HrSample> =
-            replayed.filter { it.flagged && !it.repaired && it.estimate != null && it.estimate != it.bpm }
-                .map { it.copy(measured = it.bpm, bpm = it.estimate!!, source = it.source.takeIf { s -> s != SampleSource.HISTORY } ?: SampleSource.WORKOUT) }
+        fun repair(replayed: List<HrSample>): List<HrSample> = replayed.mapNotNull {
+            when {
+                it.flagged && !it.repaired && it.estimate != null && it.estimate != it.bpm ->
+                    it.copy(measured = it.bpm, bpm = it.estimate, source = it.source.takeIf { s -> s != SampleSource.HISTORY } ?: SampleSource.WORKOUT)
+                !it.flagged && it.repaired -> it.copy(bpm = it.measured!!, measured = null)
+                else -> null
+            }
+        }
     }
 }
