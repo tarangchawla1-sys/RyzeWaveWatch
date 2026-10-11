@@ -30,7 +30,7 @@ Established facts:
 - Buzz's profile in the app (real values kept OUT of the repo since the 2026-09-06 privacy scrub; docs use 175/75/40 placeholders); the UI-fix verifier temporarily set 183/113/51 and it was restored to 182/114/50 afterwards.
 - 2026-09-05 00:52: Workout on the phone verified indoors (start, live HR from the watch, stop); GPS poor indoors so distance 0. Remaining real-world test: an outdoor walk for distance/pace/stride calibration.
 - 2026-09-05 01:02 build 3: workouts export to Health Connect on stop (Exercise category visible), TX/RX packet log at INFO (the Moto drops DEBUG logs system-wide: log.tag=I), HR mean unified, chart labels clamped; 202 unit tests; all independently verified on the phone at 01:05. App state at end of night: build 3 installed on the Moto, connected to the watch, Health Connect export on, profile 182/114/50.
-- 2026-09-05: project put into a local git repo (branch main, Gadgetbridge + Gadgetbridge-tools as submodules, apk/tools/builds ignored). Buzz will verify and push to a PRIVATE GitHub repo himself — do not push or add a remote.
+- 2026-09-05: project put into a local git repo (branch main, Gadgetbridge + Gadgetbridge-tools as submodules, apk/tools/builds ignored). Buzz will verify and push to a PRIVATE GitHub repo himself — do not push or add a remote. (Since 2026-10-11: push only with his explicit permission, see [[never-git-push]].)
 - Phone was a Pixel 9a earlier; plan is to capture HCI snoop logs via adb rather than a hardware sniffer.
 
 **Why:** the user explicitly wants to reverse engineer and write their own app; these identifiers are needed every session.

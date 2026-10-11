@@ -12,8 +12,8 @@
 - [Direct edits, fast builds](direct-edits-fast-builds.md) — small changes done directly with tools/fastbuild.sh; no implementer subagent, no --rerun-tasks
 - [Location off is critical](location-off-is-critical.md) — no-GPS is a severe error; block workout start until location is on and verified
 - [Commit hygiene](commit-hygiene.md) — one change per commit; never git add -A while a background job edits the tree
-- [Never git push](never-git-push.md) — no git push in any form, ever; Buzz pushes himself
-- [Proceed without waiting](proceed-without-waiting.md) — commit verified finished work autonomously; don't pause for a go-ahead (still never push)
+- [Never git push](never-git-push.md) — never git push (any form) without Buzz's explicit permission; "pls push" is permission
+- [Proceed without waiting](proceed-without-waiting.md) — commit verified finished work autonomously; don't pause for a go-ahead (push only with explicit permission)
 - [Release-signed build on Pixel](release-signed-on-pixel.md) — the Pixel runs the release-signed APK; assembleRelease + adb install -r, never uninstall (wipes ryzewave.db)
 - [Explain every edit](explain-every-edit.md) — narrate each file edit in plain language: which file, what changes, why
 - [DB surgery on the phone](db-surgery-on-phone.md) — pm disable-user before swapping ryzewave.db; force-stop alone corrupts it and Room wipes the DB
