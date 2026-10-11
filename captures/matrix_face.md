@@ -45,3 +45,5 @@ works while a background-plus-hands face does not.
   green analog hands, no vendor art). Whether type 17 + hands alone renders live — without vendor digit
   elements — is the open question being tested on hardware (`matrix_face_v3_original.bin` on the phone).
   If it renders, the app's photo→face feature and a clean committable face both follow from it.
+- **Answered 2026-10-11:** an original face with no vendor elements renders live as long as it carries the
+  type-17 live background: `exercise_face.md` (types 4, 5, 10, 17, 19, 25 only) shows on the watch.

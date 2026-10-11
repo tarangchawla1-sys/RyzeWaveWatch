@@ -47,12 +47,18 @@ FILE FORMAT (little-endian):
   Element roles by type code (from the reference face):
     1,2,3    analog hour/minute/second hands (raw; firmware rotates about x,y;
              black = transparent)
-    4,5      42x104 x14 digit strips (compressed)
-    10       466x466 full-screen background (compressed)
-    15       256x40 x14 strip (compressed)
-    17       466x466 AOD/preview copy (compressed)
+    4,5      hour / minute number: 42x104 x14 glyph strips (compressed)
+    10       466x466 theme-chooser thumbnail (compressed)
+    15       256x40 x14 weekday strip (compressed)
+    17       466x466 LIVE background, what the active face draws (compressed;
+             verified on the wrist 2026-09-22, captures/matrix_face.md)
+    19       heart-rate number, 25 steps number (vendor ConfigType; used by the
+             'exercise' face, not in the reference)
     33,34    battery / percent digits (compressed)
     63..66   60x24 x14 date/day text (raw, shared)
+  A number element is a 14-frame glyph strip "-./0123456789:" (reference types
+  4 and 33, and every vendor DialCustom template): the firmware draws frame
+  digit+3 for each digit, one glyph width apart, from the element's x,y.
   Raw vs compressed follows the firmware rule: raw when type in
   {1..3, 35..46, 52..70}, else RLE. This tool auto-detects on parse (blob size
   vs w*h*2*cnt) and, when building, RLE-compresses the background as the vendor
@@ -72,6 +78,7 @@ USAGE
     tools/png2face.py matrix   --out OUT.bin [--template REF.bin] [--seconds]
     tools/png2face.py fromtemplate --template REF.bin --bg BG.png --out OUT.bin \
                                    [--tint RRGGBB]
+    tools/png2face.py exercise --out OUT.bin [--preview OUT.png]   # heart-rate face
 
 Needs Pillow + numpy (present in the repo .venv): run as
     .venv/bin/python tools/png2face.py ...
@@ -517,6 +524,119 @@ def build_anim_test(template: Face, frames: int, ms: int, square: int) -> Face:
 
 
 # --------------------------------------------------------------------------- #
+# exercise face: heart rate first (Buzz, 2026-10-11)
+# --------------------------------------------------------------------------- #
+# For use while exercising: the heart rate as the one big number, the digital time and the step
+# count small, nothing else. Original art only (no vendor shapes): black background, glyphs drawn
+# from Noto Sans Display Condensed ExtraBold (SIL OFL). The firmware fills in the values itself.
+TYPE_HOUR_NUM, TYPE_MIN_NUM = 4, 5
+TYPE_HR_NUM = 19
+TYPE_STEPS_NUM = 25
+GLYPHS = "-./0123456789:"
+EX_FONT = "/usr/share/fonts/truetype/noto/NotoSansDisplay-CondensedExtraBold.ttf"
+EX_LABEL_FONT = "/usr/share/fonts/truetype/noto/NotoSansDisplay-CondensedBold.ttf"
+EX_WHITE, EX_TIME_COLOUR, EX_STEPS, EX_LABEL, EX_HEART = (255, 255, 255), (205, 205, 205), (90, 200, 255), (150, 150, 150), (255, 45, 45)
+# glyph cell (w, h), top y, and how many digits the row is centred for
+EX_TIME = dict(cell=(34, 60), y=62, digits=4)
+EX_HR = dict(cell=(96, 168), y=138, digits=3)
+EX_STEPS_ROW = dict(cell=(28, 46), y=364, digits=5)
+EX_COLON_W = 18
+
+
+def _fit_font(path: str, cell_w: int, cell_h: int, pad: int):
+    """The largest size at which every digit fits the cell with [pad] to spare."""
+    size = cell_h * 2
+    while size > 6:
+        f = ImageFont.truetype(path, size)
+        boxes = [f.getbbox(c) for c in "0123456789"]
+        if max(b[2] - b[0] for b in boxes) <= cell_w - 2 * pad and max(b[3] - b[1] for b in boxes) <= cell_h - 2 * pad:
+            return f
+        size -= 1
+    return ImageFont.truetype(path, 6)
+
+
+def glyph_strip(cell_w: int, cell_h: int, colour, path: str = EX_FONT, pad: int = 2):
+    """The 14 frames of a number element, each glyph centred in its cell on a shared baseline."""
+    f = _fit_font(path, cell_w, cell_h, pad)
+    b0 = f.getbbox("0")
+    dy = (cell_h - (b0[3] - b0[1])) // 2 - b0[1]
+    frames = []
+    for ch in GLYPHS:
+        im = Image.new("RGB", (cell_w, cell_h), (0, 0, 0))
+        bb = f.getbbox(ch)
+        ImageDraw.Draw(im).text(((cell_w - (bb[2] - bb[0])) // 2 - bb[0], dy), ch, font=f, fill=colour)
+        frames.append(im)
+    return frames
+
+
+def strip_element(t: int, x: int, y: int, frames) -> Element:
+    w, h = frames[0].size
+    px = b"".join(rgb_to_565(np.asarray(im)) for im in frames)
+    return Element(t, w, h, x, y, rle_real(px, w, h, len(frames)), anim_cnt=len(frames))
+
+
+def _row_x(row: dict, extra: int = 0) -> int:
+    return CANVAS // 2 - (row["cell"][0] * row["digits"] + extra) // 2
+
+
+def _heart(draw, cx: int, cy: int, size: int, colour) -> None:
+    r = size // 4
+    draw.ellipse((cx - 2 * r, cy - r, cx, cy + r), fill=colour)
+    draw.ellipse((cx, cy - r, cx + 2 * r, cy + r), fill=colour)
+    draw.polygon([(cx - 2 * r + 1, cy + r // 3), (cx + 2 * r - 1, cy + r // 3), (cx, cy + 2 * r + r // 2)], fill=colour)
+
+
+def build_exercise_face():
+    """Returns (face, preview image). Elements in type order, like the reference face."""
+    tw, th = EX_TIME["cell"]
+    hour_x = _row_x(EX_TIME, EX_COLON_W)
+    min_x = hour_x + 2 * tw + EX_COLON_W
+    hr_x, steps_x = _row_x(EX_HR), _row_x(EX_STEPS_ROW)
+
+    time_frames = glyph_strip(tw, th, EX_TIME_COLOUR)
+    hr_frames = glyph_strip(*EX_HR["cell"], EX_WHITE)
+    steps_frames = glyph_strip(*EX_STEPS_ROW["cell"], EX_STEPS)
+
+    # live background: black, plus the static parts (the colon, the heart + BPM, the STEPS label)
+    bg = Image.new("RGB", (CANVAS, CANVAS), (0, 0, 0))
+    d = ImageDraw.Draw(bg)
+    colon = time_frames[GLYPHS.index(":")]
+    bg.paste(colon.crop(((tw - EX_COLON_W) // 2, 0, (tw + EX_COLON_W) // 2, th)), (hour_x + 2 * tw, EX_TIME["y"]))
+    label = ImageFont.truetype(EX_LABEL_FONT, 28)
+    lb = label.getbbox("BPM")
+    heart, gap = 26, 10
+    total = heart + gap + (lb[2] - lb[0])
+    lx = CANVAS // 2 - total // 2
+    ly = EX_HR["y"] + EX_HR["cell"][1] + 14
+    _heart(d, lx + heart // 2, ly + heart // 3, heart, EX_HEART)
+    d.text((lx + heart + gap - lb[0], ly - lb[1]), "BPM", font=label, fill=EX_LABEL)
+    small = ImageFont.truetype(EX_LABEL_FONT, 20)
+    sb = small.getbbox("STEPS")
+    d.text((CANVAS // 2 - (sb[2] - sb[0]) // 2 - sb[0], EX_STEPS_ROW["y"] + EX_STEPS_ROW["cell"][1] + 6 - sb[1]),
+           "STEPS", font=small, fill=EX_LABEL)
+
+    # chooser thumbnail: the same face with sample values drawn in
+    preview = bg.copy()
+    def put(frames, x, y, text):
+        for i, ch in enumerate(text):
+            preview.paste(frames[GLYPHS.index(ch)], (x + i * frames[0].width, y))
+    put(time_frames, hour_x, EX_TIME["y"], "10")
+    put(time_frames, min_x, EX_TIME["y"], "08")
+    put(hr_frames, hr_x, EX_HR["y"], "142")
+    put(steps_frames, steps_x, EX_STEPS_ROW["y"], "10456")
+
+    els = [
+        strip_element(TYPE_HOUR_NUM, hour_x, EX_TIME["y"], time_frames),
+        strip_element(TYPE_MIN_NUM, min_x, EX_TIME["y"], time_frames),
+        Element(TYPE_BACKGROUND, CANVAS, CANVAS, 0, 0, rle_real(image_to_565(preview, CANVAS, CANVAS), CANVAS, CANVAS)),
+        Element(TYPE_AOD, CANVAS, CANVAS, 0, 0, rle_real(image_to_565(bg, CANVAS, CANVAS), CANVAS, CANVAS)),
+        strip_element(TYPE_HR_NUM, hr_x, EX_HR["y"], hr_frames),
+        strip_element(TYPE_STEPS_NUM, steps_x, EX_STEPS_ROW["y"], steps_frames),
+    ]
+    return Face(elements=els), preview
+
+
+# --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #
 def cmd_parse(args) -> int:
@@ -626,6 +746,17 @@ def cmd_testanim(args) -> int:
     return rc
 
 
+def cmd_exercise(args) -> int:
+    face, preview = build_exercise_face()
+    rc = _write(face, args.out)
+    for e in face.elements:                        # every blob must decode back
+        rle_decompress(e.data, e.width, e.height, e.anim_cnt)
+    if args.preview:
+        preview.save(args.preview)
+        print(f"preview  {args.preview}")
+    return rc
+
+
 def main(argv: List[str]) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -668,6 +799,10 @@ def main(argv: List[str]) -> int:
     p.add_argument("--ms", type=int, default=100, help="animationTime value (unit unknown; tune later)")
     p.add_argument("--square", type=int, default=56)
     p.set_defaults(fn=cmd_testanim)
+
+    p = sub.add_parser("exercise", help="heart-rate face for exercising: big HR, small time + steps")
+    p.add_argument("--out", required=True); p.add_argument("--preview", help="also save a PNG preview")
+    p.set_defaults(fn=cmd_exercise)
 
     args = ap.parse_args(argv)
     if Image is None:
