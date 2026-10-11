@@ -49,7 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import au.buzz.ryzewave.core.ConnectionState
 import au.buzz.ryzewave.core.DailySummary
-import au.buzz.ryzewave.protocol.SportTypes
+import au.buzz.ryzewave.health.HealthConnectMapping
 import au.buzz.ryzewave.workout.FitnessBand
 import au.buzz.ryzewave.workout.HeartRateRecovery
 import au.buzz.ryzewave.core.Workout
@@ -286,7 +286,7 @@ private fun VitalsCard(
             }
             if (recovery != null) {
                 Text(
-                    "From ${Fmt.shortDate(recovery.start)}'s ${SportTypes.name(recovery.sportType)}: peak ${recovery.hrrPeak ?: recovery.maxHr ?: "?"} bpm",
+                    "From ${Fmt.shortDate(recovery.start)}'s ${HealthConnectMapping.sportName(recovery)}: peak ${recovery.hrrPeak ?: recovery.maxHr ?: "?"} bpm",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

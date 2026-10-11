@@ -3,6 +3,7 @@ package au.buzz.ryzewave.workout
 import au.buzz.ryzewave.core.HrSample
 import au.buzz.ryzewave.core.TrackPoint
 import au.buzz.ryzewave.core.Workout
+import au.buzz.ryzewave.health.HealthConnectMapping
 import au.buzz.ryzewave.protocol.SportTypes
 import java.time.Instant
 import java.time.ZoneId
@@ -99,14 +100,12 @@ object GpxWriter {
         "Ryze Wave workout " + nameFormat.format(Instant.ofEpochMilli(workout.start).atZone(zone))
 
     /**
-     * The `<type>`: the sport's name from the watch's menu ([SportTypes]). Type 1 (Outdoor Running) is what every
-     * workout recorded before the sport picker used, walks included, so for type 1 alone the average speed decides
-     * (>= 2 m/s Outdoor Running, otherwise Outdoor Walking — [SportTypes.effectiveId]); other ids are named as-is.
+     * The `<type>`: the sport's name from the watch's menu ([SportTypes]), the same name the app shows
+     * ([HealthConnectMapping.sportName]): the Exercise type the user chose wins over the recorded sport, and type 1
+     * (Outdoor Running) is what every workout recorded before the sport picker used, walks included, so for a
+     * legacy type 1 the average speed decides (>= 2 m/s Outdoor Running, otherwise Outdoor Walking).
      */
-    fun sportName(workout: Workout): String {
-        val avgSpeed = if (workout.durationSeconds > 0) workout.distanceMeters / workout.durationSeconds else 0.0
-        return SportTypes.name(SportTypes.effectiveId(workout.sportType, avgSpeed, workout.start))
-    }
+    fun sportName(workout: Workout): String = HealthConnectMapping.sportName(workout)
 
     fun iso(epochMs: Long): String =
         DateTimeFormatter.ISO_INSTANT.format(Instant.ofEpochMilli(epochMs).truncatedTo(ChronoUnit.SECONDS))

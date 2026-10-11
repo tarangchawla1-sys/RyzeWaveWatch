@@ -334,10 +334,11 @@ private fun WorkoutRow(w: Workout, onClick: () -> Unit) {
 
 /**
  * The name shown for a *stored* workout: the same sport the Health Connect session and the GPX carry
- * ([HealthConnectMapping.effectiveSportType]) — type 1 is split by average speed because every workout recorded
- * before the sport picker existed used type 1, walks included.
+ * ([HealthConnectMapping.sportName]) — the Exercise type chosen below wins over the sport the watch recorded,
+ * and type 1 is split by average speed because every workout recorded before the sport picker existed used
+ * type 1, walks included.
  */
-private fun storedSportName(w: Workout): String = SportTypes.name(HealthConnectMapping.effectiveSportType(w))
+private fun storedSportName(w: Workout): String = HealthConnectMapping.sportName(w)
 
 /**
  * Lets the user set the workout's exercise type for Health Connect (so a chosen run is not filed as a walk by the

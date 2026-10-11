@@ -370,7 +370,7 @@ class WorkoutDetailViewModel(private val graph: Graph = App.graph) : RyzeViewMod
             acceptedCount = pts.count { it.accepted },
             gpsDistanceMeters = cum.lastOrNull()?.value ?: 0.0,
             points = pts,
-            motion = w?.let { ww -> ww.end?.let { SportMotionCheck.check(ww.sportType, pts, ww.durationSeconds * 1000L, ww.distanceMeters) } },
+            motion = w?.let { ww -> ww.end?.let { SportMotionCheck.check(HealthConnectMapping.effectiveSportType(ww), pts, ww.durationSeconds * 1000L, ww.distanceMeters) } },
             recovery = if (pts.isNotEmpty() && samples.isNotEmpty()) HeartRateRecovery.of(pts, samples) else null,
             hrRepaired = samples.count { it.repaired },
             hrFlagged = samples.count { it.flagged },
@@ -716,7 +716,7 @@ class SettingsViewModel(
         val w = calibrationWorkout.value ?: return@task "No GPS workout of at least ${MIN_CALIBRATION_M.toInt()} m yet"
         w.end ?: return@task "Workout not finished"
         val points = graph.repo.trackPointsOnce(w.id)
-        val outcome = StrideCalibration.calibrate(points, profile.value, w.exerciseTypeOverride ?: w.sportType)
+        val outcome = StrideCalibration.calibrate(points, profile.value, HealthConnectMapping.effectiveSportType(w))
         if (!outcome.changedAnything) {
             return@task listOf(outcome.message, outcome.notes.joinToString("; "))
                 .filter { it.isNotBlank() }.joinToString(". ")

@@ -130,10 +130,39 @@ object HealthConnectMapping {
 
     /**
      * The sport a stored workout really was: the watch id as chosen by the wearer. Only a legacy row from before
-     * the sport picker is second-guessed by average speed ([SportTypes.effectiveId]).
+     * the sport picker is second-guessed by average speed ([SportTypes.effectiveId]). An Exercise type the user
+     * picked on the detail screen ([Workout.exerciseTypeOverride]) wins when it disagrees with that sport — a run
+     * started on the watch as Cycling by mistake (Buzz, 2026-10-11) is then a run on every screen, in the GPX and
+     * to the stride/motion checks, not only in Health Connect. A choice that agrees keeps the finer sport (Trail
+     * Running stays Trail Running under "Running"); one no single sport stands for ("Other") keeps the recorded id.
      */
-    fun effectiveSportType(workout: Workout): Int =
-        SportTypes.effectiveId(workout.sportType, averageSpeedMps(workout), workout.start)
+    fun effectiveSportType(workout: Workout): Int {
+        val recorded = SportTypes.effectiveId(workout.sportType, averageSpeedMps(workout), workout.start)
+        val chosen = workout.exerciseTypeOverride ?: return recorded
+        if (exerciseTypeFor(recorded) == chosen) return recorded
+        return sportForExerciseType(chosen) ?: recorded
+    }
+
+    /** The watch sport an Exercise type choice stands for, or null when no single sport does. */
+    private fun sportForExerciseType(exerciseType: Int): Int? = when (exerciseType) {
+        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING -> SportTypes.OUTDOOR_RUNNING
+        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL -> 0x15                    // Treadmill
+        ExerciseSessionRecord.EXERCISE_TYPE_WALKING -> SportTypes.OUTDOOR_WALKING
+        ExerciseSessionRecord.EXERCISE_TYPE_HIKING -> 0x08                               // Hiking
+        ExerciseSessionRecord.EXERCISE_TYPE_BIKING -> 0x02                               // Cycling
+        ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY -> 0x12                    // Spinning
+        else -> null
+    }
+
+    /**
+     * The name the app and the GPX show for a stored workout: the watch menu name of [effectiveSportType], or the
+     * chosen type's label when no sport stands for it (a Cycling row set to "Other" reads "Other workout").
+     */
+    fun sportName(workout: Workout): String {
+        val sport = effectiveSportType(workout)
+        val chosen = workout.exerciseTypeOverride
+        return if (chosen == null || exerciseTypeFor(sport) == chosen) SportTypes.name(sport) else exerciseTypeLabel(chosen)
+    }
 
     /**
      * Health Connect exercise type. When the user has set [Workout.exerciseTypeOverride] on the detail screen it

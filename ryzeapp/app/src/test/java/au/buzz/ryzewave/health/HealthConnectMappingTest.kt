@@ -14,7 +14,9 @@ import au.buzz.ryzewave.core.StrideSettings
 import au.buzz.ryzewave.core.TrackPoint
 import au.buzz.ryzewave.core.UserProfile
 import au.buzz.ryzewave.core.Workout
+import au.buzz.ryzewave.protocol.SportTypes
 import au.buzz.ryzewave.workout.DefaultStrideModel
+import au.buzz.ryzewave.workout.GpxWriter
 import au.buzz.ryzewave.workout.RealTrack
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -89,6 +91,36 @@ class HealthConnectMappingTest {
         val hiked = slowRun.copy(exerciseTypeOverride = ExerciseSessionRecord.EXERCISE_TYPE_HIKING)
         assertEquals(ExerciseSessionRecord.EXERCISE_TYPE_HIKING, HealthConnectMapping.exerciseType(hiked))
         assertEquals("Hiking", HealthConnectMapping.exerciseTitle(hiked))
+    }
+
+    /**
+     * Buzz, 2026-10-11: two runs started on the watch as Cycling were set to Running on the detail screen, but the
+     * workout list and the detail title still said Cycling — only Health Connect honoured the choice.
+     */
+    @Test
+    fun exerciseTypeOverrideRenamesTheWorkoutEverywhere() {
+        // workout #77: 3259 m in 2327 s, recorded as sport 2 (Cycling), Exercise type set to Running
+        val ride = Workout(
+            id = 77, start = 0, end = 2327_000, sportType = 0x02, distanceMeters = 3259.0,
+            durationSeconds = 2327, avgHr = null, maxHr = null, calories = 0,
+        )
+        assertEquals("Cycling", HealthConnectMapping.sportName(ride))
+        val run = ride.copy(exerciseTypeOverride = ExerciseSessionRecord.EXERCISE_TYPE_RUNNING)
+        assertEquals(SportTypes.OUTDOOR_RUNNING, HealthConnectMapping.effectiveSportType(run))
+        assertEquals("Outdoor Running", HealthConnectMapping.sportName(run))
+        assertEquals("Outdoor Running", GpxWriter.sportName(run))
+        assertEquals(ExerciseSessionRecord.EXERCISE_TYPE_RUNNING, HealthConnectMapping.exerciseType(run))
+        // a slow pre-picker type-1 row the speed rule calls a walk is a run once the user says so
+        val legacy = run.copy(sportType = 0x01)
+        assertEquals("Outdoor Running", HealthConnectMapping.sportName(legacy))
+        // a choice that agrees with the sport keeps the finer name: a Trail Run set to Running stays a Trail Run
+        val trail = run.copy(sportType = 0x24)
+        assertEquals(0x24, HealthConnectMapping.effectiveSportType(trail))
+        assertEquals("Trail Running", HealthConnectMapping.sportName(trail))
+        // "Other" stands for no sport: the id is kept for the stride/motion checks, the name is the label
+        val other = ride.copy(exerciseTypeOverride = ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT)
+        assertEquals(0x02, HealthConnectMapping.effectiveSportType(other))
+        assertEquals("Other workout", HealthConnectMapping.sportName(other))
     }
 
     @Test
